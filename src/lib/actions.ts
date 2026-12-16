@@ -113,3 +113,12 @@ export async function logoutAction() {
   (await cookies()).delete("ss_session");
   redirect("/login");
 }
+
+export async function runStepAction(form: FormData) {
+  const { runStep, STEPS } = await import("./collect/jobs");
+  const step = s(form, "step");
+  if (!STEPS[step]) return;
+  if (step === "traffic" || step === "trustpilot") process.env.FORCE_WEEKLY = "1";
+  await runStep(step, 270_000);
+  revalidatePath("/", "layout");
+}

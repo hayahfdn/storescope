@@ -12,6 +12,7 @@
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
+    "fflate": "^0.8.4",
     "next": "16.5.2",
     "postgres": "^4.3.0",
     "react": "19.3.1",

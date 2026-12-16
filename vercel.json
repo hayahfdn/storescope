@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "crons": [
+    { "path": "/api/cron/traffic", "schedule": "0 2 * * *" },
+    { "path": "/api/cron/discover-ads", "schedule": "0 3 * * *" },
+    { "path": "/api/cron/tracked-ads", "schedule": "0 4 * * *" },
+    { "path": "/api/cron/scan-shops", "schedule": "0 5 * * *" },
+    { "path": "/api/cron/trustpilot", "schedule": "0 6 * * *" },
+    { "path": "/api/cron/scan-shops?pass=2", "schedule": "0 7 * * *" },
+    { "path": "/api/cron/scan-shops?pass=3", "schedule": "0 8 * * *" },
+    { "path": "/api/cron/finalize", "schedule": "0 10 * * *" }
+  ]
+}

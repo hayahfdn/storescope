@@ -19,7 +19,7 @@ Personal ecommerce intelligence: find and track Shopify stores, their best-selli
 
 ## How data is collected (and what it costs)
 
-A GitHub Actions job runs once a day (`.github/workflows/daily.yml`):
+Vercel Cron runs these steps every day (`vercel.json`, each step capped at 5 minutes). For a long one-off run there is also a manual GitHub Actions workflow and `npm run collect`.
 
 1. **Ad discovery** – searches the Meta Ad Library for your keywords through Apify (≈ $0.50 per 1,000 ads). New store domains found in ads are added automatically. Spend is capped by `APIFY_MONTHLY_USD`.
 2. **Tracked brands' ads** – refreshes ads for every brand you track.
@@ -30,9 +30,8 @@ A GitHub Actions job runs once a day (`.github/workflows/daily.yml`):
 
 | Service | Plan | Cost |
 | --- | --- | --- |
-| Vercel | Hobby | $0 |
+| Vercel (app + cron) | Hobby | $0 |
 | Supabase Postgres | Free (500 MB) | $0 |
-| GitHub Actions | Free minutes | $0 |
 | Apify | Free ($5 credit) | $0 (capped) |
 
 ### Honest limits
@@ -46,10 +45,10 @@ A GitHub Actions job runs once a day (`.github/workflows/daily.yml`):
 
 1. **Database** – create a free Supabase project. Copy the *Transaction pooler* connection string.
 2. **Apify** – create a free account, copy the API token.
-3. **GitHub secrets** – in this repo: Settings › Secrets and variables › Actions, add `DATABASE_URL` and `APIFY_TOKEN`.
-4. **Vercel** – import this repo, add env vars `DATABASE_URL`, `APP_PASSWORD`, `API_KEY` (and `APIFY_TOKEN` to refresh ads from the UI).
-5. Create tables: `DATABASE_URL=... npm run db:migrate` (the daily job also does this).
-6. Open the app › Data & settings › add a few ad keywords, add some stores, then run the workflow once from the Actions tab.
+3. **Vercel** – import this repo, add env vars `DATABASE_URL` (or connect Supabase under Storage, which sets `POSTGRES_URL`), `APP_PASSWORD`, `API_KEY`, `CRON_SECRET`, `APIFY_TOKEN`.
+4. Optional: GitHub secrets `DATABASE_URL` and `APIFY_TOKEN` for the manual full-run workflow.
+5. Tables are created automatically on each Vercel build.
+6. Open the app › Data & settings › add a few ad keywords, add some stores, then use Data & settings › Job history › Run a step now.
 
 ## Local development
 

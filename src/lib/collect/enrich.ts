@@ -1,7 +1,4 @@
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, existsSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { unzipSync, strFromU8 } from "fflate";
 import { sql } from "../db";
 import { getText, sleep } from "../http";
 
@@ -10,18 +7,16 @@ import { getText, sleep } from "../http";
  * Lower rank = more traffic. Shops outside the top 1M get null.
  */
 export async function updateTrafficRanks() {
-  const dir = mkdtempSync(join(tmpdir(), "tranco-"));
-  const zip = join(dir, "top-1m.csv.zip");
   const res = await fetch("https://tranco-list.eu/top-1m.csv.zip", { signal: AbortSignal.timeout(120_000) });
   if (!res.ok) throw new Error(`Tranco HTTP ${res.status}`);
-  writeFileSync(zip, Buffer.from(await res.arrayBuffer()));
-  execFileSync("unzip", ["-o", "-q", zip, "-d", dir]);
-  const csv = join(dir, "top-1m.csv");
-  if (!existsSync(csv)) throw new Error("Tranco csv missing");
+  const files = unzipSync(new Uint8Array(await res.arrayBuffer()));
+  const entry = Object.keys(files).find((f) => f.endsWith(".csv"));
+  if (!entry) throw new Error("Tranco csv missing");
+  const text = strFromU8(files[entry]);
   const shops = await sql<{ id: number; domain: string }[]>`select id, domain from shops`;
   const want = new Map(shops.map((s) => [s.domain, Number(s.id)]));
   const found = new Map<number, number>();
-  for (const line of readFileSync(csv, "utf8").split("\n")) {
+  for (const line of text.split("\n")) {
     const i = line.indexOf(",");
     if (i < 0) continue;
     const domain = line.slice(i + 1).trim().replace(/^www\./, "");

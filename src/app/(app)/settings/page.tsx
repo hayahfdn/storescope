@@ -1,9 +1,12 @@
 import { PageHeader, Tabs } from "@/components/ui";
-import { addSearchAction, deleteSearchAction, logoutAction, toggleSearchAction } from "@/lib/actions";
+import { addSearchAction, deleteSearchAction, logoutAction, runStepAction, toggleSearchAction } from "@/lib/actions";
 import { ago, sp, type SP } from "@/lib/format";
 import { settingsData } from "@/lib/queries";
 
 export const metadata = { title: "Data & settings" };
+export const maxDuration = 300;
+
+const STEPS: [string, string][] = [["discover-ads", "Find new ads"], ["tracked-ads", "Refresh tracked brands' ads"], ["scan-shops", "Scan shops"], ["traffic", "Update traffic ranks"], ["trustpilot", "Update Trustpilot"], ["finalize", "Recalculate estimates & alerts"]];
 
 export default async function SettingsPage({ searchParams }: PageProps<"/settings">) {
   const params = (await searchParams) as SP;
@@ -63,7 +66,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
             <h3 className="mb-2 font-display font-semibold">Monthly running cost</h3>
             <table className="w-full">
               <tbody>
-                {[["App hosting (Vercel Hobby)", "$0"], ["Database (Supabase free, 500 MB)", "$0"], ["Daily job (GitHub Actions)", "$0"], ["Shopify catalogs, traffic ranks, Trustpilot", "$0"], ["Ad scraping (Apify, capped)", `≤ $${cap.toFixed(2)}`]].map(([k, v]) => (
+                {[["App hosting + daily jobs (Vercel Hobby)", "$0"], ["Database (Supabase free, 500 MB)", "$0"], ["Shopify catalogs, traffic ranks, Trustpilot", "$0"], ["Ad scraping (Apify, capped)", `≤ $${cap.toFixed(2)}`]].map(([k, v]) => (
                   <tr key={k} className="border-b border-line last:border-0"><td className="py-1.5">{k}</td><td className="py-1.5 text-right font-medium">{v}</td></tr>
                 ))}
               </tbody>
@@ -73,6 +76,16 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
       )}
 
       {tab === "runs" && (
+        <>
+        <div className="card mb-4 p-4">
+          <h3 className="font-display font-semibold">Run a step now</h3>
+          <p className="mb-3 text-xs text-muted">These run automatically every day. Each takes up to 5 minutes; keep the page open.</p>
+          <div className="flex flex-wrap gap-2">
+            {STEPS.map(([k, l]) => (
+              <form key={k} action={runStepAction}><input type="hidden" name="step" value={k} /><button className="btn-ghost">{l}</button></form>
+            ))}
+          </div>
+        </div>
         <div className="card overflow-x-auto">
           <table className="w-full">
             <thead className="border-b border-line"><tr><th className="th">Job</th><th className="th">Started</th><th className="th">Result</th><th className="th">Details</th></tr></thead>
@@ -88,6 +101,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
             </tbody>
           </table>
         </div>
+        </>
       )}
 
       {tab === "method" && (
