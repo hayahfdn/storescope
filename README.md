@@ -1,30 +1,31 @@
 # StoreScope
 
-Personal ecommerce intelligence: find and track Shopify stores, their best-selling products and the ads they run on Meta, TikTok and Google. Built to run for **under $10/month** (normally $0–5).
+Personal ecommerce intelligence: find and track Shopify stores, their best-selling products and the ads they run on Meta, TikTok, Google/YouTube, Snapchat, LinkedIn and Pinterest. Built to run for **under $10/month** (normally $0–5).
 
 ## Features
 
 | Area | What it does |
 | --- | --- |
-| **Shops** | Browse every store collected, filter by niche, country, currency, traffic tier, theme, installed app, catalog size, price and active ads. Sort by growth, estimated revenue, ads or traffic. |
-| **Shop analytics** | Catalog, best sellers, launches, price ranges, theme, apps, pixels, socials, Trustpilot rating, traffic rank trend, ad mix, linked ad accounts, similar shops. |
-| **Products** | Winning products across all stores, ranked by estimated sales, with launch date, discount, ad count, price and rank history. |
+| **Shops** | Browse every store collected, filter by niche, country, currency, traffic tier, theme, installed app, catalog size, price and active ads. Sort by growth, estimated revenue, ads, traffic, stock activity or store age. |
+| **Shop analytics** | Store profile (online since, location, ships-to countries, est. orders, estimate basis), revenue and stock-activity trends, catalog, best sellers, launches, price ranges, theme, apps, pixels, socials, Trustpilot rating, traffic rank trend, ad mix, linked ad accounts, similar shops. |
+| **Products** | Winning products across all stores, ranked by estimated sales or by live stock movement ("selling now"), with launch date, discount, ad count, price and rank history. |
 | **Ad library** | Ads with creatives, days running, copies (scaling signal), EU reach, format, CTA and landing page. Filters for platform, status, format, run time, niche, country. |
 | **Advertisers** | Ad accounts traced back to the store they promote. |
 | **Landing pages** | Every URL ads send traffic to, with the product and ad counts behind it. |
 | **Brand tracker** | Daily watch on chosen brands: new products, price changes, new ads. |
 | **Folders** | Save shops, products and ads into collections. |
 | **Tools** | Store inspector, catalog CSV exporter, ad hook generator, break-even ROAS, LTV, ROI and subscription calculators. |
+| **Chrome extension** | One-click lookup, live analysis of any Shopify store you browse, and save/track/rescan. Download from Settings. |
 | **API & MCP** | REST API and an MCP endpoint so Claude and other AI tools can query your data. |
 
 ## How data is collected (and what it costs)
 
 Vercel Cron runs these steps every day (`vercel.json`, each step capped at 5 minutes). For a long one-off run there is also a manual GitHub Actions workflow and `npm run collect`.
 
-1. **Ad discovery** – searches the Meta Ad Library for your keywords through Apify (≈ $0.50 per 1,000 ads). New store domains found in ads are added automatically. Spend is capped by `APIFY_MONTHLY_USD`.
-2. **Tracked brands' ads** – refreshes ads for every brand you track.
-3. **Shopify scan** – reads each store's public `/products.json`, best-selling order and homepage (theme, apps, pixels). Free.
-4. **Traffic** (weekly) – rank in the free Tranco top-1M list.
+1. **Ad discovery** – searches the Meta Ad Library for your keywords through Apify (≈ $0.50 per 1,000 ads), Snapchat's free official Ads Gallery, and one paid extra library per day (TikTok or LinkedIn). New store domains found in ads are added automatically. Spend is capped by `APIFY_MONTHLY_USD`.
+2. **Tracked brands' ads** – Meta daily; Google/YouTube, TikTok, Snapchat, Pinterest and LinkedIn weekly per brand.
+3. **Shopify scan** – reads each store's public `/products.json`, `/meta.json` (location, ships-to), best-selling order and homepage (theme, apps, pixels), and compares inventory with the day before to count sales signals. Store age from the Internet Archive. Free.
+4. **Traffic** (weekly per shop) – free Tranco top-1M rank plus Chrome UX Report top-site buckets.
 5. **Trustpilot** (weekly) – public rating.
 6. **Estimates and alerts** – revenue/units estimates, growth score, tracker alerts.
 
@@ -36,7 +37,7 @@ Vercel Cron runs these steps every day (`vercel.json`, each step capped at 5 min
 
 ### Honest limits
 
-- **Revenue and units are estimates** (traffic rank × conversion × average order value, split by best-seller rank). Use them to compare stores, not as exact figures.
+- **Revenue and units are estimates** (a blend of traffic-based orders and stock-movement orders × average order value, split by best-seller rank, stock activity and ads). Use them to compare stores, not as exact figures.
 - **Traffic** is a tier from a public ranking, not analytics data.
 - **The shop database grows from your ad keywords and the stores you add**; it does not crawl the whole web.
 - **Ad spend/reach** is only published by Meta for ads shown in the EU/UK.
