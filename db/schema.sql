@@ -254,3 +254,17 @@ create table if not exists ad_snapshots (
   is_active boolean,
   primary key (ad_id, day)
 );
+
+-- v0.5: business behaviour timeline
+create table if not exists store_events (
+  id        bigserial primary key,
+  shop_id   bigint not null references shops(id) on delete cascade,
+  day       date not null default current_date,
+  kind      text not null,   -- launch | price_up | price_down | sale_start | sale_end | sitewide_sale | sold_out | restock | theme | app_added | app_removed | new_markets | ad_burst | ads_paused | new_platform
+  title     text not null,
+  detail    jsonb,
+  created_at timestamptz not null default now()
+);
+create unique index if not exists store_events_uniq on store_events (shop_id, day, kind, title);
+create index if not exists store_events_day_idx on store_events (day desc);
+alter table shop_snapshots add column if not exists on_sale_share numeric;   -- share of products with a compare-at price

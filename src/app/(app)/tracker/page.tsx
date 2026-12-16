@@ -6,7 +6,7 @@ import { tracker } from "@/lib/queries";
 
 export const metadata = { title: "Brand tracker" };
 
-const KIND: Record<string, string> = { new_product: "New product", price_change: "Price change", new_ads: "New ads", ad_surge: "Ad surge" };
+const KIND: Record<string, string> = { new_product: "New product", price_change: "Price change", new_ads: "New ads", ad_surge: "Ad surge", sold_out: "Sold out", restock: "Restock", review_surge: "Review surge", ads_scaling: "Ads scaling" };
 
 export default async function TrackerPage() {
   const { shops, alerts } = await tracker();

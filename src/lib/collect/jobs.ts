@@ -2,6 +2,7 @@
  * Collection steps shared by Vercel Cron (/api/cron/[job]) and the CLI (npm run collect).
  * Each step stops on its own before `deadline` so it fits in a serverless time limit.
  */
+import { recordAdEvents } from "./events";
 import { sql } from "../db";
 import { collectMetaByKeyword, collectMetaForShop, collectPlatform, refreshAdRollups, type Platform } from "./ads";
 import { budgetLeft } from "./apify";
@@ -96,7 +97,8 @@ export const STEPS: Record<string, Step> = {
     await refreshAdRollups();
     const est = await computeEstimates();
     const alerts = await generateAlerts();
-    return { ...est, ...alerts };
+    const events = await recordAdEvents();
+    return { ...est, ...alerts, events };
   },
 };
 

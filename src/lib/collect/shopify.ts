@@ -1,6 +1,7 @@
 import { sql } from "../db";
 import { analyzeStorefront, bestSellerHandles, classifyNiche, decode } from "../detect";
 import { getJson, getText, sleep, toDomain } from "../http";
+import { recordEvent } from "./events";
 import { parseReviews } from "./reviews";
 import { fetchShopMeta, waybackFirstCapture } from "./signals";
 
@@ -40,8 +41,11 @@ export interface ScanResult { domain: string; ok: boolean; products: number; new
 
 /** Fetch storefront + catalog + best-seller order for one shop and store everything. */
 export async function scanShop(shopId: number): Promise<ScanResult> {
-  const [shop] = await sql<{ domain: string; store_since: string | null; tracked: boolean; reviews_due: boolean }[]>`
-    select domain, store_since, exists (select 1 from tracked_shops t where t.shop_id = s.id) tracked,
+  const [shop] = await sql<{
+    domain: string; store_since: string | null; tracked: boolean; reviews_due: boolean;
+    theme_name: string | null; apps: string[] | null; ships_to: number | null; last_checked: Date | null; check_error: string | null;
+  }[]>`
+    select domain, store_since, theme_name, apps, ships_to, last_checked, check_error, exists (select 1 from tracked_shops t where t.shop_id = s.id) tracked,
       (reviews_checked is null or reviews_checked < now() - case when exists (select 1 from tracked_shops t where t.shop_id = s.id)
         then interval '20 hours' else interval '6 days' end) reviews_due
     from shops s where id = ${shopId}`;
@@ -67,9 +71,12 @@ export async function scanShop(shopId: number): Promise<ScanResult> {
     const prices: number[] = [];
     if (products && products.length) {
       const prev = new Map(
-        (await sql<{ id: string; updated_at: Date | null; variants_available: number | null }[]>`
-          select id::text, updated_at, variants_available from products where shop_id = ${shopId}`).map((r) => [r.id, r]),
+        (await sql<{ id: string; updated_at: Date | null; variants_available: number | null; price: string | null; compare_at_price: string | null; available: boolean | null }[]>`
+          select id::text, updated_at, variants_available, price, compare_at_price, available from products where shop_id = ${shopId}`).map((r) => [r.id, r]),
       );
+      // Behaviour events need a previous scan to compare with; the first scan only sets the baseline.
+      const compare = prev.size > 0;
+      const ev = { launched: [] as string[], up: [] as string[], down: [] as string[], saleOn: [] as string[], saleOff: [] as string[], soldOut: [] as string[], restock: [] as string[] };
       // A product "changed" when its updated_at moved or its in-stock variant count changed since the last scan.
       // Shopify bumps updated_at on inventory changes, so this is a free, per-product sales activity signal.
       // If most of the catalog changed at once it was a bulk edit (theme/app sync), not sales, so ignore that scan.
@@ -94,6 +101,21 @@ export async function scanShop(shopId: number): Promise<ScanResult> {
         const variantsAvailable = p.variants.filter((v) => v.available !== false).length;
         const changed = changedIds.has(String(p.id));
         const rank = rankOf.get(p.handle.toLowerCase()) ?? null;
+        const before = prev.get(String(p.id));
+        if (compare) {
+          const title = decode(p.title) ?? p.title;
+          if (!before) ev.launched.push(title);
+          else {
+            const op = before.price == null ? null : Number(before.price);
+            if (op != null && price != null && Math.abs(price - op) >= 0.01) (price > op ? ev.up : ev.down).push(`${title}: ${op} → ${price}`);
+            const wasSale = before.compare_at_price != null && Number(before.compare_at_price) > Number(before.price ?? 0);
+            const isSale = cmp != null && price != null && cmp > price;
+            if (isSale && !wasSale) ev.saleOn.push(title);
+            if (!isSale && wasSale) ev.saleOff.push(title);
+            if (before.available === true && !available) ev.soldOut.push(title);
+            if (before.available === false && available) ev.restock.push(title);
+          }
+        }
         await sql`
           insert into products (id, shop_id, handle, title, product_type, vendor, tags, price, compare_at_price,
             image_url, variants_count, available, published_at, created_at, updated_at, best_seller_rank, last_seen,
@@ -115,6 +137,7 @@ export async function scanShop(shopId: number): Promise<ScanResult> {
             best_seller_rank = excluded.best_seller_rank, available = excluded.available, updated_at = excluded.updated_at,
             variants_available = excluded.variants_available, changed = product_snapshots.changed or excluded.changed`;
       }
+      if (compare && !bulk) await recordProductEvents(shopId, ev, products.length);
     }
 
     // Review counts on the best sellers: tracked brands daily (top 8), others weekly (top 3).
@@ -159,10 +182,29 @@ export async function scanShop(shopId: number): Promise<ScanResult> {
         min_price = ${prices.length ? Math.min(...prices) : null}, max_price = ${prices.length ? Math.max(...prices) : null},
         avg_price = ${avg}, last_checked = now(), check_error = null
       where id = ${shopId}`;
+    const onSale = products?.length
+      ? products.filter((p) => p.variants.some((v) => Number(v.compare_at_price) > Number(v.price))).length / products.length : null;
     await sql`
-      insert into shop_snapshots (shop_id, product_count, avg_price)
-      values (${shopId}, ${products?.length ?? null}, ${avg})
-      on conflict (shop_id, day) do update set product_count = excluded.product_count, avg_price = excluded.avg_price`;
+      insert into shop_snapshots (shop_id, product_count, avg_price, on_sale_share)
+      values (${shopId}, ${products?.length ?? null}, ${avg}, ${onSale})
+      on conflict (shop_id, day) do update set product_count = excluded.product_count, avg_price = excluded.avg_price,
+        on_sale_share = excluded.on_sale_share`;
+
+    // Store-level changes since the last successful scan.
+    if (shop.last_checked && !shop.check_error) {
+      if (info.themeName && shop.theme_name && info.themeName !== shop.theme_name)
+        await recordEvent(shopId, "theme", `Changed theme: ${shop.theme_name} → ${info.themeName}`, { from: shop.theme_name, to: info.themeName });
+      const oldApps = new Set(shop.apps ?? []), newApps = new Set(info.apps);
+      if (oldApps.size && newApps.size) {
+        const added = info.apps.filter((a) => !oldApps.has(a)), removed = [...oldApps].filter((a) => !newApps.has(a));
+        // A page that failed to load scripts can look like every app vanished; skip implausible swings.
+        if (added.length && added.length <= 5) await recordEvent(shopId, "app_added", `Installed ${added.join(", ")}`, added);
+        if (removed.length && removed.length <= 5 && removed.length < oldApps.size) await recordEvent(shopId, "app_removed", `Removed ${removed.join(", ")}`, removed);
+      }
+      const ships = meta?.ships_to_countries?.length;
+      if (ships && shop.ships_to && ships > shop.ships_to)
+        await recordEvent(shopId, "new_markets", `Now ships to ${ships} countries (was ${shop.ships_to})`, { from: shop.ships_to, to: ships, countries: meta?.ships_to_countries });
+    }
 
     return { domain: shop.domain, ok: true, products: products?.length ?? 0, newProducts };
   } catch (e) {
@@ -170,4 +212,24 @@ export async function scanShop(shopId: number): Promise<ScanResult> {
     await sql`update shops set last_checked = now(), check_error = ${msg} where id = ${shopId}`;
     return { domain: shop.domain, ok: false, products: 0, newProducts: 0, error: msg };
   }
+}
+
+const list = (xs: string[], n = 3) => xs.slice(0, n).map((x) => `"${x}"`).join(", ") + (xs.length > n ? ` and ${xs.length - n} more` : "");
+
+async function recordProductEvents(
+  shopId: number,
+  ev: { launched: string[]; up: string[]; down: string[]; saleOn: string[]; saleOff: string[]; soldOut: string[]; restock: string[] },
+  catalog: number,
+) {
+  if (ev.launched.length) await recordEvent(shopId, "launch", `Launched ${ev.launched.length} product${ev.launched.length > 1 ? "s" : ""}: ${list(ev.launched)}`, ev.launched.slice(0, 50));
+  if (ev.up.length) await recordEvent(shopId, "price_up", `Raised prices on ${ev.up.length} product${ev.up.length > 1 ? "s" : ""}`, ev.up.slice(0, 50));
+  if (ev.down.length) await recordEvent(shopId, "price_down", `Cut prices on ${ev.down.length} product${ev.down.length > 1 ? "s" : ""}`, ev.down.slice(0, 50));
+  // A discount appearing on a large share of the catalog at once is a store-wide sale event.
+  const wide = Math.max(5, catalog * 0.3);
+  if (ev.saleOn.length >= wide) await recordEvent(shopId, "sitewide_sale", `Started a store-wide sale (${ev.saleOn.length} products discounted)`, ev.saleOn.slice(0, 50));
+  else if (ev.saleOn.length) await recordEvent(shopId, "sale_start", `Discounted ${list(ev.saleOn)}`, ev.saleOn.slice(0, 50));
+  if (ev.saleOff.length >= wide) await recordEvent(shopId, "sale_ended", `Ended a store-wide sale (${ev.saleOff.length} products back to full price)`, ev.saleOff.slice(0, 50));
+  else if (ev.saleOff.length) await recordEvent(shopId, "sale_end", `Ended discount on ${list(ev.saleOff)}`, ev.saleOff.slice(0, 50));
+  if (ev.soldOut.length) await recordEvent(shopId, "sold_out", `Sold out of ${list(ev.soldOut)}`, ev.soldOut.slice(0, 50));
+  if (ev.restock.length) await recordEvent(shopId, "restock", `Restocked ${list(ev.restock)}`, ev.restock.slice(0, 50));
 }

@@ -2,10 +2,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdCard } from "@/components/AdCard";
 import { ProductCard } from "@/components/ProductCard";
+import { BehaviourView } from "@/components/Behaviour";
 import { SaveMenu } from "@/components/SaveMenu";
 import { Empty, GrowthPill, ShopBadge, Sparkline, Stat, Tabs } from "@/components/ui";
 import { rescanShopAction, toggleTrackAction } from "@/lib/actions";
 import { ago, daysSince, fmtDate, fmtMoney, fmtNum, sp, trafficTier, type SP } from "@/lib/format";
+import { shopBehaviour } from "@/lib/behaviour";
 import { getShop, listAds, listFolders, shopProducts, similarShops } from "@/lib/queries";
 
 export default async function ShopPage({ params, searchParams }: PageProps<"/shops/[id]">) {
@@ -60,9 +62,10 @@ export default async function ShopPage({ params, searchParams }: PageProps<"/sho
         <Stat label="Trustpilot" value={shop.trustpilot_rating ? `★ ${Number(shop.trustpilot_rating).toFixed(1)}` : "–"} hint={shop.trustpilot_reviews ? `${fmtNum(shop.trustpilot_reviews)} reviews` : "No rating found"} />
       </div>
 
-      <Tabs base={base} params={q} active={tab} tabs={[["overview", "Overview"], ["products", `Products (${fmtNum(shop.product_count)})`], ["ads", `Ads (${fmtNum(adStats.total)})`], ["tech", "Tech & apps"], ["similar", "Similar shops"]]} />
+      <Tabs base={base} params={q} active={tab} tabs={[["overview", "Overview"], ["behaviour", "Behaviour"], ["products", `Products (${fmtNum(shop.product_count)})`], ["ads", `Ads (${fmtNum(adStats.total)})`], ["tech", "Tech & apps"], ["similar", "Similar shops"]]} />
 
       {tab === "overview" && <Overview shop={shop} snapshots={snapshots} advertisers={advertisers} adStats={adStats} id={id} folders={folders} />}
+      {tab === "behaviour" && <Behaviour id={id} />}
       {tab === "products" && <Products id={id} sort={sp(q, "sort") ?? "bestsellers"} folders={folders} />}
       {tab === "ads" && <Ads id={id} folders={folders} status={sp(q, "status")} />}
       {tab === "tech" && <Tech shop={shop} />}
@@ -160,6 +163,11 @@ function Trend({ title, values, invert, note, money }: { title: string; values: 
       <Sparkline values={values} width={300} height={48} invert={invert} />
     </div>
   );
+}
+
+async function Behaviour({ id }: { id: number }) {
+  const b = await shopBehaviour(id);
+  return b ? <BehaviourView b={b} /> : null;
 }
 
 async function Products({ id, sort, folders }: { id: number; sort: string; folders: any[] }) {

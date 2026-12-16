@@ -5,7 +5,7 @@ import { Suspense } from "react";
 
 const groups: { title: string; items: [string, string, string][] }[] = [
   { title: "Discover", items: [["/", "Overview", "◎"], ["/shops", "Shops", "▦"], ["/products", "Products", "◇"], ["/ads", "Ad library", "▶"], ["/advertisers", "Advertisers", "◉"], ["/landing-pages", "Landing pages", "↗"]] },
-  { title: "Workspace", items: [["/tracker", "Brand tracker", "◷"], ["/folders", "Folders", "▤"], ["/tools", "Tools", "⌘"], ["/settings", "Data & settings", "⚙"]] },
+  { title: "Workspace", items: [["/tracker", "Brand tracker", "◷"], ["/activity", "Activity", "≋"], ["/folders", "Folders", "▤"], ["/tools", "Tools", "⌘"], ["/settings", "Data & settings", "⚙"]] },
 ];
 
 export function Nav() {
