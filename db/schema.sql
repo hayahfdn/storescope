@@ -201,3 +201,9 @@ select
 from ads a
 where a.link_url is not null and a.link_url <> ''
 group by 1;
+
+-- Starter keywords for ad discovery, added only when the list is empty.
+insert into ad_searches (platform, query, country)
+select 'meta', q, 'ALL'
+from unnest(array['free shipping', 'shop now', '50% off', 'limited stock', 'order now']) as q
+where not exists (select 1 from ad_searches);
