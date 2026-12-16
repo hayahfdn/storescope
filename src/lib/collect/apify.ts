@@ -1,6 +1,16 @@
 import { sql } from "../db";
 
-const TOKEN = process.env.APIFY_TOKEN;
+// Tolerate common paste mistakes: surrounding spaces/quotes, a "Bearer " prefix, or "APIFY_TOKEN=" prefix.
+const TOKEN = (process.env.APIFY_TOKEN ?? "").trim().replace(/^APIFY_TOKEN\s*=\s*/i, "").replace(/^bearer\s+/i, "").replace(/^["']|["']$/g, "").trim() || undefined;
+
+/** Checks the token without spending anything. */
+export async function apifyStatus(): Promise<"ok" | "missing" | "invalid" | "unreachable"> {
+  if (!TOKEN) return "missing";
+  try {
+    const r = await fetch("https://api.apify.com/v2/users/me", { headers: { authorization: `Bearer ${TOKEN}` }, signal: AbortSignal.timeout(10_000) });
+    return r.ok ? "ok" : r.status === 401 || r.status === 403 ? "invalid" : "unreachable";
+  } catch { return "unreachable"; }
+}
 /** Hard monthly ceiling for Apify spend. Free plan includes $5 of credit. */
 const MONTHLY_CAP = Number(process.env.APIFY_MONTHLY_USD ?? 4.5);
 
@@ -53,11 +63,11 @@ export async function runActor<T = Record<string, unknown>>(
   }
   const id = actor.replace("/", "~");
   const url =
-    `https://api.apify.com/v2/acts/${id}/run-sync-get-dataset-items?token=${TOKEN}` +
-    `&maxItems=${cap}&maxTotalChargeUsd=${(cap * pricePerItem + 0.01).toFixed(2)}&timeout=280&clean=true`;
+    `https://api.apify.com/v2/acts/${id}/run-sync-get-dataset-items?` +
+    `maxItems=${cap}&maxTotalChargeUsd=${(cap * pricePerItem + 0.01).toFixed(2)}&timeout=280&clean=true`;
   const res = await fetch(url, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", authorization: `Bearer ${TOKEN}` },
     body: JSON.stringify(input),
     signal: AbortSignal.timeout(300_000),
   });
