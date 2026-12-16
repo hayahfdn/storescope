@@ -9,6 +9,8 @@ export async function GET(req: Request, ctx: RouteContext<"/api/cron/[job]">) {
     return Response.json({ error: "unauthorized" }, { status: 401 });
   const { job } = await ctx.params;
   if (!STEPS[job]) return Response.json({ error: "unknown job" }, { status: 404 });
+  console.log(`[cron] ${job} start`);
   const result = await runStep(job, 270_000);
+  console.log(`[cron] ${job} ${result.ok ? "ok" : "failed"}`, JSON.stringify(result).slice(0, 2000));
   return Response.json(result, { status: result.ok ? 200 : 500 });
 }
