@@ -4,12 +4,13 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "tsx scripts/migrate.ts && next build",
+    "build": "tsx scripts/migrate.ts && tsx scripts/pack-extension.ts && next build",
     "start": "next start",
     "lint": "eslint",
     "db:migrate": "tsx --env-file-if-exists=.env.local scripts/migrate.ts",
     "collect": "tsx --env-file-if-exists=.env.local scripts/daily.ts",
-    "typecheck": "next typegen && tsc --noEmit"
+    "typecheck": "next typegen && tsc --noEmit",
+    "pack:extension": "tsx scripts/pack-extension.ts"
   },
   "dependencies": {
     "fflate": "^0.8.4",

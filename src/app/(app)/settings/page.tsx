@@ -18,7 +18,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
     <>
       <PageHeader title="Data & settings" subtitle="What the daily job collects, what it costs, and how numbers are calculated."
         actions={process.env.APP_PASSWORD ? <form action={logoutAction}><button className="btn-ghost">Log out</button></form> : null} />
-      <Tabs base="/settings" params={params} active={tab} tabs={[["sources", "Ad discovery"], ["budget", "Budget"], ["runs", "Job history"], ["method", "How estimates work"], ["api", "API & AI access"]]} />
+      <Tabs base="/settings" params={params} active={tab} tabs={[["sources", "Ad discovery"], ["budget", "Budget"], ["runs", "Job history"], ["method", "How estimates work"], ["api", "API, extension & AI"]]} />
 
       {tab === "sources" && (
         <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
@@ -117,13 +117,23 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
 
       {tab === "api" && (
         <div className="card max-w-3xl space-y-3 p-5 text-sm leading-relaxed">
-          <h3 className="font-display text-lg font-semibold">REST API</h3>
+          <h3 className="font-display text-lg font-semibold">Chrome extension</h3>
+          <p>The StoreScope extension shows this app&apos;s data for whatever store you are browsing, and saves or tracks it in one click. To install it, <a className="font-semibold text-signal underline" href="/storescope-extension.zip" download>download the extension</a> and unzip it, open <code className="rounded bg-paper px-1">chrome://extensions</code>, turn on Developer mode, choose “Load unpacked” and pick the unzipped <code className="rounded bg-paper px-1">storescope-extension</code> folder. Then open the extension&apos;s settings (gear icon) and paste the key below.</p>
+          {process.env.API_KEY ? (
+            <label className="block">
+              <span className="label">Your API key (keep it private)</span>
+              <input className="input mt-1 w-full font-mono text-xs" readOnly defaultValue={process.env.API_KEY} />
+            </label>
+          ) : <p className="text-amber-700">Set <code>API_KEY</code> in your Vercel env vars first.</p>}
+          <h3 className="pt-2 font-display text-lg font-semibold">REST API</h3>
           <p>Send <code className="rounded bg-paper px-1">Authorization: Bearer &lt;API_KEY&gt;</code> (set <code>API_KEY</code> in your Vercel env vars).</p>
           <pre className="overflow-x-auto rounded-lg bg-ink p-3 font-mono text-xs text-white">{`GET /api/v1/shops?q=&niche=&sort=growth&page=1
 GET /api/v1/shops/{id}
 GET /api/v1/products?q=&days=30&sort=revenue
 GET /api/v1/ads?q=&platform=meta&status=active&minDays=14
-GET /api/v1/advertisers?q=`}</pre>
+GET /api/v1/advertisers?q=
+GET /api/v1/lookup?domain=store.com      (used by the extension)
+POST /api/v1/lookup {"domain","action":"save|track|untrack|rescan"}`}</pre>
           <h3 className="pt-2 font-display text-lg font-semibold">Connect Claude or other AI tools (MCP)</h3>
           <p>Add a custom connector pointing at <code className="rounded bg-paper px-1">https://&lt;your-app&gt;/api/mcp?key=&lt;API_KEY&gt;</code>. It offers tools to search shops, products, ads and advertisers.</p>
         </div>
