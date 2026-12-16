@@ -5,7 +5,7 @@ import { ProductCard } from "@/components/ProductCard";
 import { SaveMenu } from "@/components/SaveMenu";
 import { Empty, GrowthPill, ShopBadge, Sparkline, Stat, Tabs } from "@/components/ui";
 import { rescanShopAction, toggleTrackAction } from "@/lib/actions";
-import { ago, fmtDate, fmtMoney, fmtNum, sp, trafficTier, type SP } from "@/lib/format";
+import { ago, daysSince, fmtDate, fmtMoney, fmtNum, sp, trafficTier, type SP } from "@/lib/format";
 import { getShop, listAds, listFolders, shopProducts, similarShops } from "@/lib/queries";
 
 export default async function ShopPage({ params, searchParams }: PageProps<"/shops/[id]">) {
@@ -15,7 +15,7 @@ export default async function ShopPage({ params, searchParams }: PageProps<"/sho
   const [data, folders] = await Promise.all([getShop(id), listFolders()]);
   if (!data) notFound();
   const { shop, snapshots, advertisers, adStats } = data;
-  const t = trafficTier(shop.traffic_rank);
+  const t = trafficTier(shop.est_monthly_visits, shop.traffic_rank);
   const base = `/shops/${id}`;
 
   return (
@@ -52,8 +52,8 @@ export default async function ShopPage({ params, searchParams }: PageProps<"/sho
       </div>
 
       <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        <Stat label="Est. revenue/mo" value={fmtMoney(shop.est_monthly_revenue, shop.currency)} hint="estimate" />
-        <Stat label="Traffic" value={t.label} hint={shop.traffic_rank ? `Rank #${fmtNum(shop.traffic_rank)} · ${t.visits}` : "Outside top 1M sites"} />
+        <Stat label="Est. revenue/mo" value={fmtMoney(shop.est_monthly_revenue, shop.currency)} hint={shop.est_monthly_orders ? `~${fmtNum(shop.est_monthly_orders)} orders · ${BASIS[shop.estimate_basis] ?? "estimate"}` : "estimate"} />
+        <Stat label="Traffic" value={t.label} hint={t.visits === "<50K/mo" ? t.source : `${t.visits} · ${t.source}`} />
         <Stat label="Growth" value={<GrowthPill score={shop.growth_score} />} hint="30-day trend" />
         <Stat label="Active ads" value={fmtNum(adStats.active)} hint={`${fmtNum(adStats.total)} total · +${adStats.last7} this week`} tone="signal" />
         <Stat label="Products" value={fmtNum(shop.product_count)} hint={`${fmtMoney(shop.min_price, shop.currency)} – ${fmtMoney(shop.max_price, shop.currency)}`} />
@@ -78,8 +78,13 @@ async function Overview({ shop, snapshots, advertisers, adStats, id, folders }: 
   return (
     <div className="space-y-8">
       <div className="grid gap-4 md:grid-cols-3">
-        <Trend title="Traffic rank" note="lower is better" values={series("traffic_rank")} invert />
+        <Trend title="Est. revenue/mo" values={series("est_monthly_revenue")} money={shop.currency} />
+        <Trend title="Stock activity" note="30-day sales signals" values={series("sales_activity")} />
         <Trend title="Active ads" values={series("active_ads")} />
+      </div>
+      <div className="grid gap-4 md:grid-cols-3">
+        <Profile shop={shop} />
+        <Trend title="Traffic rank" note="lower is better" values={series("traffic_rank")} invert />
         <Trend title="Catalog size" values={series("product_count")} />
       </div>
       <div className="grid gap-4 md:grid-cols-2">
@@ -118,12 +123,36 @@ async function Overview({ shop, snapshots, advertisers, adStats, id, folders }: 
   );
 }
 
-function Trend({ title, values, invert, note }: { title: string; values: (number | null)[]; invert?: boolean; note?: string }) {
+const BASIS: Record<string, string> = { "traffic+stock": "traffic + stock signals", traffic: "from traffic", stock: "from stock moves", ads: "from ad activity" };
+
+function Profile({ shop }: { shop: any }) {
+  const age = daysSince(shop.store_since ?? shop.oldest_product);
+  const rows: [string, React.ReactNode][] = [
+    ["Online since", shop.store_since ? `${fmtDate(shop.store_since)}${age != null ? ` (${age >= 365 ? `${(age / 365).toFixed(1)} yrs` : `${age} days`})` : ""}` : "–"],
+    ["Oldest product", fmtDate(shop.oldest_product)],
+    ["Location", [shop.city, shop.country].filter(Boolean).join(", ") || "–"],
+    ["Ships to", shop.ships_to ? `${fmtNum(shop.ships_to)} ${shop.ships_to === 1 ? "country" : "countries"}` : "–"],
+    ["Est. orders/mo", shop.est_monthly_orders ? `~${fmtNum(shop.est_monthly_orders)}` : "–"],
+    ["Estimate basis", BASIS[shop.estimate_basis] ?? "–"],
+    ["Stock activity", shop.sales_activity != null ? `${fmtNum(shop.sales_activity)} signals in 30 days` : "Needs 3+ daily scans"],
+    ["Published products", fmtNum(shop.published_products ?? shop.product_count)],
+  ];
+  return (
+    <div className="card p-4">
+      <h3 className="mb-2 font-display font-semibold">Store profile</h3>
+      <dl className="space-y-1.5 text-sm">
+        {rows.map(([k, v]) => <div key={k} className="flex justify-between gap-2"><dt className="text-muted">{k}</dt><dd className="truncate text-right font-medium">{v}</dd></div>)}
+      </dl>
+    </div>
+  );
+}
+
+function Trend({ title, values, invert, note, money }: { title: string; values: (number | null)[]; invert?: boolean; note?: string; money?: string }) {
   const last = [...values].reverse().find((v) => v != null);
   return (
     <div className="card p-4">
       <div className="flex items-baseline justify-between"><h3 className="font-display font-semibold">{title}</h3><span className="text-xs text-muted">{note}</span></div>
-      <div className="my-1 font-display text-xl font-bold">{last != null ? fmtNum(last) : "–"}</div>
+      <div className="my-1 font-display text-xl font-bold">{last != null ? (money ? fmtMoney(last, money) : fmtNum(last)) : "–"}</div>
       <Sparkline values={values} width={300} height={48} invert={invert} />
     </div>
   );
@@ -135,7 +164,7 @@ async function Products({ id, sort, folders }: { id: number; sort: string; folde
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
-        {[["bestsellers", "Best sellers"], ["newest", "Newest"], ["ads", "Most advertised"], ["price", "Highest price"]].map(([k, l]) => (
+        {[["bestsellers", "Best sellers"], ["activity", "Selling now"], ["newest", "Newest"], ["ads", "Most advertised"], ["price", "Highest price"]].map(([k, l]) => (
           <Link key={k} href={`/shops/${id}?tab=products&sort=${k}`} className={sort === k ? "btn-primary" : "btn-ghost"}>{l}</Link>
         ))}
         <a href={`/api/export/products?shop=${id}`} className="btn-ghost ml-auto">Export CSV</a>

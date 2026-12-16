@@ -26,7 +26,7 @@ export default async function ProductsPage({ searchParams }: PageProps<"/product
         <Field label="Price max"><input name="maxPrice" type="number" min={0} defaultValue={sp(params, "maxPrice")} className="input" /></Field>
         <Field label="Launched"><Select name="days" value={sp(params, "days")} any="Any time" options={[["7", "Last 7 days"], ["30", "Last 30 days"], ["90", "Last 90 days"]]} /></Field>
         <Field label="Advertised"><Select name="ads" value={sp(params, "ads")} options={[["1", "Has ads"]]} /></Field>
-        <Field label="Sort by"><Select name="sort" value={sp(params, "sort")} any={null} options={[["revenue", "Est. revenue"], ["newest", "Newest"], ["ads", "Most ads"], ["discount", "Biggest discount"], ["price_low", "Price ↑"], ["price_high", "Price ↓"]]} /></Field>
+        <Field label="Sort by"><Select name="sort" value={sp(params, "sort")} any={null} options={[["revenue", "Est. revenue"], ["activity", "Selling now (stock moves)"], ["newest", "Newest"], ["ads", "Most ads"], ["discount", "Biggest discount"], ["price_low", "Price ↑"], ["price_high", "Price ↓"]]} /></Field>
       </FilterBar>
       {rows.length ? <div className="grid grid-cols-2 gap-4 md:grid-cols-4 xl:grid-cols-6">{rows.map((p) => <ProductCard key={p.id} p={p} folders={folders} />)}</div>
         : <Empty title="No products match" />}

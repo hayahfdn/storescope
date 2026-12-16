@@ -26,9 +26,12 @@ export async function overview() {
   const ads = await sql<Row[]>`
     select a.*, v.name adv_name from ads a left join advertisers v on v.id = a.advertiser_id
     where a.is_active order by a.variants desc, a.start_date asc nulls last limit 8`;
+  const selling = await sql<Row[]>`
+    select p.*, s.domain, s.currency from products p join shops s on s.id = p.shop_id
+    where p.activity_30d > 0 order by p.activity_30d desc, p.est_monthly_revenue desc nulls last limit 8`;
   const alerts = await sql<Row[]>`select a.*, s.domain from alerts a join shops s on s.id = a.shop_id order by a.created_at desc limit 8`;
   const runs = await sql<Row[]>`select distinct on (job) * from collector_runs order by job, started_at desc`;
-  return { counts, growing, products, ads, alerts, runs };
+  return { counts, growing, products, selling, ads, alerts, runs };
 }
 
 export interface ShopFilters {
@@ -42,7 +45,9 @@ export async function listShops(f: ShopFilters) {
     growth: sql`growth_score desc nulls last`,
     revenue: sql`est_monthly_revenue desc nulls last`,
     ads: sql`active_ads desc`,
-    traffic: sql`traffic_rank asc nulls last`,
+    traffic: sql`est_monthly_visits desc nulls last, traffic_rank asc nulls last`,
+    activity: sql`sales_activity desc nulls last`,
+    oldest: sql`store_since asc nulls last`,
     products: sql`product_count desc nulls last`,
     newest: sql`first_seen desc`,
   }[f.sort ?? "growth"] ?? sql`growth_score desc nulls last`;
@@ -101,6 +106,7 @@ export async function shopProducts(id: number, sort = "bestsellers", limit = 120
     newest: sql`published_at desc nulls last`,
     price: sql`price desc nulls last`,
     ads: sql`ad_count desc, best_seller_rank asc nulls last`,
+    activity: sql`activity_30d desc nulls last, best_seller_rank asc nulls last`,
   }[sort] ?? sql`best_seller_rank asc nulls last`;
   return sql<Row[]>`select * from products where shop_id = ${id} order by ${order} limit ${limit}`;
 }
@@ -132,6 +138,7 @@ export async function listProducts(f: ProductFilters) {
     discount: sql`(p.compare_at_price - p.price) / nullif(p.compare_at_price, 0) desc nulls last`,
     price_low: sql`p.price asc nulls last`,
     price_high: sql`p.price desc nulls last`,
+    activity: sql`p.activity_30d desc nulls last, p.est_monthly_revenue desc nulls last`,
   }[f.sort ?? "revenue"] ?? sql`p.est_monthly_revenue desc nulls last`;
   const where = sql`
     where p.available

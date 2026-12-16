@@ -14,6 +14,7 @@ export function ProductCard({ p, folders }: { p: Row; folders: Row[] }) {
         <div className="absolute left-2 top-2 flex gap-1">
           {p.best_seller_rank && p.best_seller_rank <= 10 && <span className="chip bg-ink text-white">#{p.best_seller_rank} best seller</span>}
           {p.ad_count > 0 && <span className="chip bg-signal text-white">{p.ad_count} ads</span>}
+          {p.activity_30d > 0 && <span className="chip bg-mint text-white" title="Times stock or inventory changed in the last 30 days">⚡ {p.activity_30d} sales signals</span>}
         </div>
       </Link>
       <div className="flex flex-1 flex-col gap-1.5 p-3">

@@ -108,10 +108,12 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
         <div className="card max-w-3xl space-y-3 p-5 text-sm leading-relaxed">
           <h3 className="font-display text-lg font-semibold">Where the numbers come from</h3>
           <p><b>Products, prices, launches</b> come straight from each store&apos;s public Shopify product feed, checked daily. <b>Best-seller rank</b> is the store&apos;s own “best selling” sort order.</p>
-          <p><b>Traffic</b> uses the free Tranco top-1M list, a research ranking of the most visited sites. Visits are approximated as 1.2 billion ÷ rank. Stores outside the top million are shown as “Small”.</p>
-          <p><b>Revenue estimate</b> = visits × 1.6% conversion × (average price × 1.35 items per order). It is split across products by best-seller rank and how many ads point at each product. Treat it as a ranking signal, not an accounting figure.</p>
+          <p><b>Traffic</b> combines two free rankings: the Tranco top-1M list (visits ≈ 40 billion ÷ rank) and Google&apos;s Chrome UX Report top-sites buckets, which come from real Chrome users. Stores outside both are shown as “Small”.</p>
+          <p><b>Stock activity</b> is a direct sales signal. Every scan compares each product&apos;s inventory and update time with the day before; a change usually means an order. Store-wide bulk edits are ignored.</p>
+          <p><b>Revenue estimate</b> blends two independent signals when both exist (geometric mean): traffic-based orders (visits × 1.6% conversion) and stock-activity orders. Average order value = average price × 1.35. The shop page shows which basis was used. It is split across products by best-seller rank, stock activity and ads. Treat it as a ranking signal, not an accounting figure.</p>
+          <p><b>Store age</b> comes from the Internet Archive&apos;s first capture of the domain and the oldest product in the feed. <b>Location and shipping countries</b> come from the store&apos;s public Shopify meta file.</p>
           <p><b>Growth score</b> (0 to 100, 50 = flat) compares traffic rank, active ads and catalog size with about 30 days ago.</p>
-          <p><b>Ads</b> come from the public Meta Ad Library (via Apify), plus TikTok and Google sources when configured. Meta shares reach and spend only for ads shown in the EU and UK. “Copies” is how many near-identical versions Meta groups together; many copies and long run times usually mean an ad is profitable.</p>
+          <p><b>Ads</b> come from the public Meta, TikTok, Google/YouTube, LinkedIn and Pinterest ad libraries (via Apify, within the monthly cap) and Snapchat&apos;s free official Ads Gallery. Meta shares reach and spend only for ads shown in the EU and UK. “Copies” is how many near-identical versions Meta groups together; many copies and long run times usually mean an ad is profitable.</p>
         </div>
       )}
 

@@ -29,12 +29,13 @@ export const ago = (d: unknown) => {
   return `${Math.round(n / 30)}mo ago`;
 };
 
-/** Rough traffic tier from Tranco rank (lower rank = more visits). */
-export function trafficTier(rank: number | null | undefined): { label: string; visits: string } {
-  if (!rank) return { label: "Small", visits: "<10K/mo" };
-  const v = 1.2e9 / rank;
-  const label = rank < 20000 ? "Very high" : rank < 100000 ? "High" : rank < 400000 ? "Medium" : "Low";
-  return { label, visits: `~${fmtNum(Math.round(v))}/mo` };
+/** Traffic tier from estimated monthly visits (Tranco rank or Chrome UX Report bucket). */
+export function trafficTier(visits: unknown, rank?: unknown): { label: string; visits: string; source: string } {
+  let v = visits == null ? null : Number(visits);
+  if ((v == null || !v) && rank) v = 4e10 / Number(rank);
+  if (!v) return { label: "Small", visits: "<50K/mo", source: "Outside top 1M sites" };
+  const label = v >= 2e6 ? "Very high" : v >= 4e5 ? "High" : v >= 1e5 ? "Medium" : "Low";
+  return { label, visits: `~${fmtNum(Math.round(v))}/mo`, source: rank ? `Tranco #${fmtNum(rank)}` : "Chrome UX Report" };
 }
 
 export type SP = Record<string, string | string[] | undefined>;

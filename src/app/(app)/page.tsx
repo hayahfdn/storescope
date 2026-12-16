@@ -7,7 +7,7 @@ import { ago, fmtMoney, fmtNum } from "@/lib/format";
 import { listFolders, overview } from "@/lib/queries";
 
 export default async function Home() {
-  const [{ counts, growing, products, ads, alerts, runs }, folders] = await Promise.all([overview(), listFolders()]);
+  const [{ counts, growing, products, selling, ads, alerts, runs }, folders] = await Promise.all([overview(), listFolders()]);
   const lastRun = runs.reduce((m, r) => (!m || r.started_at > m ? r.started_at : m), null as Date | null);
   return (
     <>
@@ -72,6 +72,13 @@ export default async function Home() {
                   </div>
                 ))}
               </div>
+            </section>
+          )}
+
+          {selling.length > 0 && (
+            <section>
+              <SectionTitle title="Selling right now (stock moving in the last 30 days)" href="/products?sort=activity" />
+              <div className="grid grid-cols-2 gap-4 md:grid-cols-4">{selling.map((p) => <ProductCard key={p.id} p={p} folders={folders} />)}</div>
             </section>
           )}
 
