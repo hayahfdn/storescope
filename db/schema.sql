@@ -1,0 +1,203 @@
+-- StoreScope schema (Postgres 15+). Idempotent: safe to run repeatedly.
+
+create table if not exists shops (
+  id              bigserial primary key,
+  domain          text not null unique,
+  name            text,
+  description     text,
+  logo_url        text,
+  is_shopify      boolean,
+  currency        text,
+  country         text,
+  language        text,
+  niche           text,
+  theme_name      text,
+  apps            jsonb not null default '[]',
+  tech            jsonb not null default '[]',
+  socials         jsonb not null default '{}',
+  product_count   int,
+  min_price       numeric,
+  max_price       numeric,
+  avg_price       numeric,
+  traffic_rank    int,
+  trustpilot_rating numeric,
+  trustpilot_reviews int,
+  active_ads      int not null default 0,
+  total_ads       int not null default 0,
+  est_monthly_revenue numeric,
+  growth_score    numeric,
+  source          text not null default 'manual',
+  first_seen      timestamptz not null default now(),
+  last_checked    timestamptz,
+  check_error     text
+);
+create index if not exists shops_niche_idx on shops (niche);
+create index if not exists shops_country_idx on shops (country);
+
+create table if not exists shop_snapshots (
+  shop_id       bigint not null references shops(id) on delete cascade,
+  day           date not null default current_date,
+  product_count int,
+  active_ads    int,
+  traffic_rank  int,
+  est_monthly_revenue numeric,
+  avg_price     numeric,
+  primary key (shop_id, day)
+);
+
+create table if not exists products (
+  id              bigint primary key,           -- Shopify product id
+  shop_id         bigint not null references shops(id) on delete cascade,
+  handle          text not null,
+  title           text not null,
+  product_type    text,
+  vendor          text,
+  tags            text[] not null default '{}',
+  price           numeric,
+  compare_at_price numeric,
+  image_url       text,
+  variants_count  int,
+  available       boolean,
+  published_at    timestamptz,
+  created_at      timestamptz,
+  updated_at      timestamptz,
+  first_seen      timestamptz not null default now(),
+  last_seen       timestamptz not null default now(),
+  best_seller_rank int,
+  ad_count        int not null default 0,
+  est_monthly_units numeric,
+  est_monthly_revenue numeric
+);
+create index if not exists products_shop_idx on products (shop_id);
+create index if not exists products_rev_idx on products (est_monthly_revenue desc nulls last);
+create index if not exists products_pub_idx on products (published_at desc);
+
+create table if not exists product_snapshots (
+  product_id     bigint not null references products(id) on delete cascade,
+  day            date not null default current_date,
+  price          numeric,
+  best_seller_rank int,
+  available      boolean,
+  primary key (product_id, day)
+);
+
+create table if not exists advertisers (
+  id            text primary key,               -- '<platform>:<page id>'
+  platform      text not null,
+  name          text,
+  page_url      text,
+  avatar_url    text,
+  followers     int,
+  shop_id       bigint references shops(id) on delete set null,
+  total_ads     int not null default 0,
+  active_ads    int not null default 0,
+  first_seen    timestamptz not null default now(),
+  last_seen     timestamptz not null default now()
+);
+create index if not exists advertisers_shop_idx on advertisers (shop_id);
+
+create table if not exists ads (
+  id            text primary key,               -- '<platform>:<ad id>'
+  platform      text not null,                  -- meta | tiktok | google
+  advertiser_id text references advertisers(id) on delete set null,
+  shop_id       bigint references shops(id) on delete set null,
+  product_id    bigint references products(id) on delete set null,
+  body          text,
+  title         text,
+  cta           text,
+  link_url      text,
+  landing_domain text,
+  media_type    text,                           -- image | video | carousel | text
+  image_url     text,
+  video_url     text,
+  platforms     text[] not null default '{}',
+  countries     text[] not null default '{}',
+  start_date    date,
+  end_date      date,
+  is_active     boolean not null default true,
+  variants      int not null default 1,         -- number of copies Meta groups together
+  eu_reach      bigint,
+  spend_low     numeric,
+  spend_high    numeric,
+  likes         int,
+  views         bigint,
+  first_seen    timestamptz not null default now(),
+  last_seen     timestamptz not null default now(),
+  raw           jsonb
+);
+create index if not exists ads_shop_idx on ads (shop_id);
+create index if not exists ads_adv_idx on ads (advertiser_id);
+create index if not exists ads_start_idx on ads (start_date);
+create index if not exists ads_domain_idx on ads (landing_domain);
+
+create table if not exists folders (
+  id         bigserial primary key,
+  name       text not null,
+  created_at timestamptz not null default now()
+);
+create table if not exists folder_items (
+  folder_id  bigint not null references folders(id) on delete cascade,
+  item_type  text not null,                     -- shop | product | ad
+  item_id    text not null,
+  added_at   timestamptz not null default now(),
+  primary key (folder_id, item_type, item_id)
+);
+
+create table if not exists tracked_shops (
+  shop_id    bigint primary key references shops(id) on delete cascade,
+  added_at   timestamptz not null default now()
+);
+
+create table if not exists alerts (
+  id         bigserial primary key,
+  shop_id    bigint not null references shops(id) on delete cascade,
+  kind       text not null,                     -- new_product | price_change | ad_surge | new_ads | removed_product
+  message    text not null,
+  data       jsonb,
+  created_at timestamptz not null default now(),
+  seen       boolean not null default false
+);
+create index if not exists alerts_created_idx on alerts (created_at desc);
+
+create table if not exists ad_searches (           -- keywords the daily job searches for new ads
+  id         bigserial primary key,
+  platform   text not null default 'meta',
+  query      text not null,
+  country    text not null default 'ALL',
+  enabled    boolean not null default true,
+  last_run   timestamptz,
+  unique (platform, query, country)
+);
+
+create table if not exists collector_runs (
+  id         bigserial primary key,
+  job        text not null,
+  started_at timestamptz not null default now(),
+  finished_at timestamptz,
+  ok         boolean,
+  stats      jsonb,
+  error      text
+);
+
+create table if not exists api_usage (           -- tracks paid scraping spend to stay in budget
+  month      text primary key,                  -- 'YYYY-MM'
+  apify_results int not null default 0,
+  apify_usd  numeric not null default 0
+);
+
+-- Landing pages: every distinct ad destination URL with its ad stats.
+create or replace view landing_pages as
+select
+  split_part(split_part(a.link_url, '?', 1), '#', 1) as url,
+  min(a.landing_domain) as domain,
+  max(a.shop_id) as shop_id,
+  max(a.product_id) as product_id,
+  count(*) as ad_count,
+  count(*) filter (where a.is_active) as active_ads,
+  min(a.start_date) as first_ad,
+  max(a.start_date) as latest_ad,
+  sum(a.variants) as variants,
+  sum(a.eu_reach) as eu_reach
+from ads a
+where a.link_url is not null and a.link_url <> ''
+group by 1;

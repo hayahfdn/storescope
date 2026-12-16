@@ -1,26 +1,36 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
+/* StoreScope palette: warm paper, deep ink, signal coral accent */
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --color-paper: #f7f5f0;
+  --color-card: #ffffff;
+  --color-ink: #14161a;
+  --color-ink-2: #2a2e35;
+  --color-muted: #6b7079;
+  --color-line: #e6e2d9;
+  --color-signal: #ff5a36;
+  --color-signal-soft: #ffe8e1;
+  --color-mint: #1f9d74;
+  --color-mint-soft: #ddf3ea;
+  --color-amber: #c98a10;
+  --color-amber-soft: #fbf0d6;
+  --font-sans: var(--font-body);
+  --font-display: var(--font-display);
+  --font-mono: var(--font-mono);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-paper);
+  color: var(--color-ink);
 }
+
+@utility card { @apply bg-card border border-line rounded-xl; }
+@utility btn { @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors cursor-pointer; }
+@utility btn-primary { @apply btn bg-ink text-white hover:bg-ink-2; }
+@utility btn-signal { @apply btn bg-signal text-white hover:brightness-95; }
+@utility btn-ghost { @apply btn border border-line bg-card hover:bg-paper; }
+@utility input { @apply w-full rounded-lg border border-line bg-card px-2.5 py-1.5 text-sm outline-none focus:border-ink; }
+@utility label { @apply block text-[11px] font-semibold uppercase tracking-wider text-muted mb-1; }
+@utility chip { @apply inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium; }
+@utility th { @apply px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-wider text-muted; }
+@utility td { @apply px-3 py-2.5 align-middle; }

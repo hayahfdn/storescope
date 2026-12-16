@@ -1,36 +1,62 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# StoreScope
 
-## Getting Started
+Personal ecommerce intelligence: find and track Shopify stores, their best-selling products and the ads they run on Meta, TikTok and Google. Built to run for **under $10/month** (normally $0–5).
 
-First, run the development server:
+## Features
+
+| Area | What it does |
+| --- | --- |
+| **Shops** | Browse every store collected, filter by niche, country, currency, traffic tier, theme, installed app, catalog size, price and active ads. Sort by growth, estimated revenue, ads or traffic. |
+| **Shop analytics** | Catalog, best sellers, launches, price ranges, theme, apps, pixels, socials, Trustpilot rating, traffic rank trend, ad mix, linked ad accounts, similar shops. |
+| **Products** | Winning products across all stores, ranked by estimated sales, with launch date, discount, ad count, price and rank history. |
+| **Ad library** | Ads with creatives, days running, copies (scaling signal), EU reach, format, CTA and landing page. Filters for platform, status, format, run time, niche, country. |
+| **Advertisers** | Ad accounts traced back to the store they promote. |
+| **Landing pages** | Every URL ads send traffic to, with the product and ad counts behind it. |
+| **Brand tracker** | Daily watch on chosen brands: new products, price changes, new ads. |
+| **Folders** | Save shops, products and ads into collections. |
+| **Tools** | Store inspector, catalog CSV exporter, ad hook generator, break-even ROAS, LTV, ROI and subscription calculators. |
+| **API & MCP** | REST API and an MCP endpoint so Claude and other AI tools can query your data. |
+
+## How data is collected (and what it costs)
+
+A GitHub Actions job runs once a day (`.github/workflows/daily.yml`):
+
+1. **Ad discovery** – searches the Meta Ad Library for your keywords through Apify (≈ $0.50 per 1,000 ads). New store domains found in ads are added automatically. Spend is capped by `APIFY_MONTHLY_USD`.
+2. **Tracked brands' ads** – refreshes ads for every brand you track.
+3. **Shopify scan** – reads each store's public `/products.json`, best-selling order and homepage (theme, apps, pixels). Free.
+4. **Traffic** (weekly) – rank in the free Tranco top-1M list.
+5. **Trustpilot** (weekly) – public rating.
+6. **Estimates and alerts** – revenue/units estimates, growth score, tracker alerts.
+
+| Service | Plan | Cost |
+| --- | --- | --- |
+| Vercel | Hobby | $0 |
+| Supabase Postgres | Free (500 MB) | $0 |
+| GitHub Actions | Free minutes | $0 |
+| Apify | Free ($5 credit) | $0 (capped) |
+
+### Honest limits
+
+- **Revenue and units are estimates** (traffic rank × conversion × average order value, split by best-seller rank). Use them to compare stores, not as exact figures.
+- **Traffic** is a tier from a public ranking, not analytics data.
+- **The shop database grows from your ad keywords and the stores you add**; it does not crawl the whole web.
+- **Ad spend/reach** is only published by Meta for ads shown in the EU/UK.
+
+## Setup
+
+1. **Database** – create a free Supabase project. Copy the *Transaction pooler* connection string.
+2. **Apify** – create a free account, copy the API token.
+3. **GitHub secrets** – in this repo: Settings › Secrets and variables › Actions, add `DATABASE_URL` and `APIFY_TOKEN`.
+4. **Vercel** – import this repo, add env vars `DATABASE_URL`, `APP_PASSWORD`, `API_KEY` (and `APIFY_TOKEN` to refresh ads from the UI).
+5. Create tables: `DATABASE_URL=... npm run db:migrate` (the daily job also does this).
+6. Open the app › Data & settings › add a few ad keywords, add some stores, then run the workflow once from the Actions tab.
+
+## Local development
 
 ```bash
+cp .env.example .env.local   # fill DATABASE_URL
+npm install
+npm run db:migrate
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm run collect               # run the daily job locally (or: npm run collect -- scan-shops estimates)
 ```
-
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
