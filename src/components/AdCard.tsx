@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ago, daysSince, fmtNum } from "@/lib/format";
+import { ago, daysSince, fmtMoney, fmtNum } from "@/lib/format";
 import type { Row } from "@/lib/queries";
 import { SaveMenu } from "./SaveMenu";
 
@@ -42,14 +42,17 @@ export function AdCard({ ad, folders }: { ad: Row; folders: Row[] }) {
         )}
         <div className="absolute left-2 top-2 flex gap-1">
           <span className={`chip ${ad.is_active ? "bg-mint text-white" : "bg-ink/70 text-white"}`}>{ad.is_active ? "Active" : "Stopped"}</span>
-          {scaling && <span className="chip bg-signal text-white">Scaling</span>}
+          {ad.variants_7d > 0 ? <span className="chip bg-signal text-white">📈 +{ad.variants_7d} copies this week</span>
+            : scaling && <span className="chip bg-signal text-white">Scaling</span>}
         </div>
       </div>
       <div className="flex flex-1 flex-col gap-2 p-3">
         <p className="line-clamp-3 text-[13px] leading-snug text-ink-2">{ad.body || ad.title || "—"}</p>
-        <div className="mt-auto grid grid-cols-3 gap-1 rounded-lg bg-paper p-2 text-center">
+        <div className="mt-auto grid grid-cols-4 gap-1 rounded-lg bg-paper p-2 text-center">
           <div><div className="text-[10px] uppercase text-muted">Running</div><div className="font-semibold">{days != null ? `${days}d` : "–"}</div></div>
           <div><div className="text-[10px] uppercase text-muted">Copies</div><div className="font-semibold">{ad.variants ?? 1}</div></div>
+          <div title={ad.spend_basis === "reported" ? "Spend range published by the platform" : ad.spend_basis === "reach" ? "Estimated from EU reach" : "Rough estimate from run time and copies"}>
+            <div className="text-[10px] uppercase text-muted">Est. spend</div><div className="font-semibold">{ad.est_spend != null ? `${ad.spend_basis === "reported" ? "" : "~"}${fmtMoney(ad.est_spend)}` : "–"}</div></div>
           <div><div className="text-[10px] uppercase text-muted">{ad.eu_reach ? "EU reach" : ad.views ? "Views" : "Format"}</div>
             <div className="font-semibold">{ad.eu_reach ? fmtNum(ad.eu_reach) : ad.views ? fmtNum(ad.views) : (ad.media_type ?? "–")}</div></div>
         </div>

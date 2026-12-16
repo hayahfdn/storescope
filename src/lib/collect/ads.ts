@@ -178,6 +178,10 @@ export async function saveAds(ads: NormalizedAd[], opts: { discover?: boolean; s
         image_url = coalesce(excluded.image_url, ads.image_url), video_url = coalesce(excluded.video_url, ads.video_url),
         shop_id = coalesce(ads.shop_id, excluded.shop_id), likes = coalesce(excluded.likes, ads.likes),
         views = coalesce(excluded.views, ads.views), last_seen = now()`;
+    await sql`
+      insert into ad_snapshots (ad_id, variants, eu_reach, is_active) values (${ad.id}, ${ad.variants}, ${ad.euReach}, ${ad.isActive})
+      on conflict (ad_id, day) do update set variants = greatest(ad_snapshots.variants, excluded.variants),
+        eu_reach = coalesce(excluded.eu_reach, ad_snapshots.eu_reach), is_active = excluded.is_active`;
     saved++;
   }
   return { saved, discovered };
@@ -296,4 +300,37 @@ export async function refreshAdRollups() {
     update advertisers v set total_ads = x.total, active_ads = x.active
     from (select advertiser_id, count(*) total, count(*) filter (where is_active) active from ads where advertiser_id is not null group by 1) x
     where x.advertiser_id = v.id`;
+  await computeAdMetrics();
+}
+
+/**
+ * Ad spend and scaling. Nobody outside the advertiser knows real spend, so this is a labelled estimate:
+ *  - reported: the platform published a spend range (political/EU ads) → midpoint
+ *  - reach:    Meta's EU reach × 1.5 impressions per person × $8 CPM
+ *  - runtime:  days running × $8/day × √copies (long-running, many-copy ads are the ones being funded)
+ * Scaling = copies Meta added in the last 7 days, from daily ad snapshots.
+ */
+export async function computeAdMetrics() {
+  await sql`
+    update ads set
+      spend_basis = case when spend_low is not null or spend_high is not null then 'reported'
+                         when eu_reach > 0 then 'reach' else 'runtime' end,
+      est_spend = round(case
+        when spend_low is not null or spend_high is not null then (coalesce(spend_low, spend_high) + coalesce(spend_high, spend_low)) / 2
+        when eu_reach > 0 then eu_reach * 1.5 * 8 / 1000
+        else greatest(1, coalesce(coalesce(end_date, current_date) - start_date, 1)) * 8 * sqrt(greatest(variants, 1)) end)`;
+  await sql`
+    update ads set est_daily_spend = round(est_spend / greatest(1, coalesce(coalesce(end_date, current_date) - start_date, 1)), 2)`;
+  await sql`
+    update ads a set variants_7d = greatest(0, a.variants - x.v) from (
+      select distinct on (ad_id) ad_id, variants v from ad_snapshots
+      where day <= current_date - 6 order by ad_id, day desc
+    ) x where x.ad_id = a.id`;
+  await sql`
+    update shops s set est_ad_spend = x.spend, ad_spend_basis = x.basis from (
+      select shop_id, round(sum(est_daily_spend) * 30) spend,
+        case when bool_and(spend_basis = 'runtime') then 'runtime' else 'reach' end basis
+      from ads where is_active and shop_id is not null group by 1
+    ) x where x.shop_id = s.id`;
+  await sql`update shops set est_ad_spend = 0 where active_ads = 0 and est_ad_spend > 0`;
 }

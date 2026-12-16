@@ -1,6 +1,7 @@
 import { sql } from "../db";
 import { analyzeStorefront, bestSellerHandles, classifyNiche, decode } from "../detect";
 import { getJson, getText, sleep, toDomain } from "../http";
+import { parseReviews } from "./reviews";
 import { fetchShopMeta, waybackFirstCapture } from "./signals";
 
 interface ShopifyVariant { price: string; compare_at_price: string | null; available?: boolean }
@@ -39,7 +40,11 @@ export interface ScanResult { domain: string; ok: boolean; products: number; new
 
 /** Fetch storefront + catalog + best-seller order for one shop and store everything. */
 export async function scanShop(shopId: number): Promise<ScanResult> {
-  const [shop] = await sql<{ domain: string; store_since: string | null }[]>`select domain, store_since from shops where id = ${shopId}`;
+  const [shop] = await sql<{ domain: string; store_since: string | null; tracked: boolean; reviews_due: boolean }[]>`
+    select domain, store_since, exists (select 1 from tracked_shops t where t.shop_id = s.id) tracked,
+      (reviews_checked is null or reviews_checked < now() - case when exists (select 1 from tracked_shops t where t.shop_id = s.id)
+        then interval '20 hours' else interval '6 days' end) reviews_due
+    from shops s where id = ${shopId}`;
   if (!shop) throw new Error(`shop ${shopId} not found`);
   const base = `https://${shop.domain}`;
   try {
@@ -110,6 +115,24 @@ export async function scanShop(shopId: number): Promise<ScanResult> {
             best_seller_rank = excluded.best_seller_rank, available = excluded.available, updated_at = excluded.updated_at,
             variants_available = excluded.variants_available, changed = product_snapshots.changed or excluded.changed`;
       }
+    }
+
+    // Review counts on the best sellers: tracked brands daily (top 8), others weekly (top 3).
+    if (products?.length && shop.reviews_due) {
+      const handles = (bestHandles.length ? bestHandles : products.map((p) => p.handle)).slice(0, shop.tracked ? 8 : 3);
+      const byHandle = new Map(products.map((p) => [p.handle.toLowerCase(), p.id]));
+      for (const h of handles) {
+        const pid = byHandle.get(h.toLowerCase());
+        if (!pid) continue;
+        const page = await getText(`${base}/products/${encodeURIComponent(h)}`);
+        const rv = page.status === 200 ? parseReviews(page.text) : null;
+        if (rv) {
+          await sql`update products set review_count = ${rv.count}, review_rating = ${rv.rating} where id = ${pid}`;
+          await sql`update product_snapshots set review_count = ${rv.count} where product_id = ${pid} and day = current_date`;
+        }
+        await sleep(600);
+      }
+      await sql`update shops set reviews_checked = now() where id = ${shopId}`;
     }
 
     const niche = products?.length

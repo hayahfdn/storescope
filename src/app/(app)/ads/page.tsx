@@ -29,7 +29,7 @@ export default async function AdsPage({ searchParams }: PageProps<"/ads">) {
         <Field label="Niche"><Select name="niche" value={sp(params, "niche")} options={f.niches.map((n) => n.v)} /></Field>
         <Field label="Country"><input name="country" defaultValue={sp(params, "country")} placeholder="US, FR…" className="input" /></Field>
         <Field label="Call to action"><input name="cta" defaultValue={sp(params, "cta")} placeholder="Shop now" className="input" /></Field>
-        <Field label="Sort by"><Select name="sort" value={sp(params, "sort")} any={null} options={[["variants", "Most copies (scaling)"], ["longest", "Longest running"], ["newest", "Newest"], ["reach", "EU reach"], ["views", "Views"]]} /></Field>
+        <Field label="Sort by"><Select name="sort" value={sp(params, "sort")} any={null} options={[["variants", "Most copies"], ["scaling", "Scaling this week"], ["spend", "Est. spend"], ["longest", "Longest running"], ["newest", "Newest"], ["reach", "EU reach"], ["views", "Views"]]} /></Field>
         {sp(params, "shop") && <input type="hidden" name="shop" value={sp(params, "shop")} />}
         {sp(params, "advertiser") && <input type="hidden" name="advertiser" value={sp(params, "advertiser")} />}
       </FilterBar>

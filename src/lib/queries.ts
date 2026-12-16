@@ -47,6 +47,7 @@ export async function listShops(f: ShopFilters) {
     ads: sql`active_ads desc`,
     traffic: sql`est_monthly_visits desc nulls last, traffic_rank asc nulls last`,
     activity: sql`sales_activity desc nulls last`,
+    adspend: sql`est_ad_spend desc nulls last`,
     oldest: sql`store_since asc nulls last`,
     products: sql`product_count desc nulls last`,
     newest: sql`first_seen desc`,
@@ -107,6 +108,7 @@ export async function shopProducts(id: number, sort = "bestsellers", limit = 120
     price: sql`price desc nulls last`,
     ads: sql`ad_count desc, best_seller_rank asc nulls last`,
     activity: sql`activity_30d desc nulls last, best_seller_rank asc nulls last`,
+    reviews: sql`reviews_30d desc nulls last, review_count desc nulls last`,
   }[sort] ?? sql`best_seller_rank asc nulls last`;
   return sql<Row[]>`select * from products where shop_id = ${id} order by ${order} limit ${limit}`;
 }
@@ -139,6 +141,7 @@ export async function listProducts(f: ProductFilters) {
     price_low: sql`p.price asc nulls last`,
     price_high: sql`p.price desc nulls last`,
     activity: sql`p.activity_30d desc nulls last, p.est_monthly_revenue desc nulls last`,
+    reviews: sql`p.reviews_30d desc nulls last, p.review_count desc nulls last`,
   }[f.sort ?? "revenue"] ?? sql`p.est_monthly_revenue desc nulls last`;
   const where = sql`
     where p.available
@@ -183,6 +186,8 @@ export async function listAds(f: AdFilters) {
     variants: sql`a.variants desc, a.start_date asc nulls last`,
     reach: sql`a.eu_reach desc nulls last`,
     views: sql`a.views desc nulls last`,
+    scaling: sql`a.variants_7d desc nulls last, a.variants desc`,
+    spend: sql`a.est_spend desc nulls last`,
   }[f.sort ?? "variants"] ?? sql`a.variants desc`;
   const where = sql`
     where true

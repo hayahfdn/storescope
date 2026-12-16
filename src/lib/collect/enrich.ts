@@ -1,3 +1,4 @@
+import { ORDERS_PER_REVIEW, REVIEW_COVERAGE } from "./reviews";
 import { unzipSync, strFromU8 } from "fflate";
 import { sql } from "../db";
 import { getText, sleep } from "../http";
@@ -75,8 +76,9 @@ export async function updateTrustpilot(limit = 40) {
  *  1. Traffic: Tranco rank (visits ≈ 4e10 / rank) or the Chrome UX Report bucket, × 1.6% conversion.
  *  2. Stock activity: each day a product's stock or data changes is counted as at least one order
  *     (×1.6 to cover days with several orders), scaled to 30 days.
+ *  3. Reviews: new reviews on the best sellers × ~40 orders per review, scaled up for the products not checked.
  *
- * When both exist we take their geometric mean; otherwise whichever exists; with neither we fall back
+ * When several exist we take their geometric mean; otherwise whichever exists; with neither we fall back
  * to an ads-based guess. AOV = average price × 1.35 items per order. `estimate_basis` records which was used.
  * Shop revenue is split across products by stock activity, best-seller rank and ads.
  */
@@ -88,11 +90,28 @@ export async function computeEstimates() {
       where day > current_date - 30 group by product_id
     ) x where x.product_id = p.id`;
 
+  // New reviews per product: growth between the first and last review count seen in the last 45 days,
+  // scaled to 30 days. Needs two readings at least 5 days apart.
+  await sql`
+    update products p set reviews_30d = x.n from (
+      select product_id,
+        round(greatest(0, max(review_count) filter (where day = last_day) - max(review_count) filter (where day = first_day))
+          * 30.0 / greatest(max(last_day - first_day), 1))::int n
+      from (select product_id, day, review_count,
+              min(day) over (partition by product_id) first_day, max(day) over (partition by product_id) last_day
+            from product_snapshots where review_count is not null and day > current_date - 45) t
+      group by product_id having max(last_day - first_day) >= 5
+    ) x where x.product_id = p.id`;
+  await sql`
+    update shops s set reviews_30d = x.n from (
+      select shop_id, sum(reviews_30d)::int n from products where reviews_30d is not null group by 1
+    ) x where x.shop_id = s.id`;
+
   const shops = await sql<{
     id: number; traffic_rank: number | null; crux_rank: number | null; active_ads: number; avg_price: string | null;
-    activity: number; tracked_days: number;
+    activity: number; tracked_days: number; reviews_30d: number | null;
   }[]>`
-    select s.id, s.traffic_rank, s.crux_rank, s.active_ads, s.avg_price,
+    select s.id, s.traffic_rank, s.crux_rank, s.active_ads, s.avg_price, s.reviews_30d,
       coalesce((select sum(activity_30d) from products p where p.shop_id = s.id), 0)::int activity,
       coalesce((select count(distinct day) from product_snapshots ps join products p on p.id = ps.product_id
         where p.shop_id = s.id and ps.day > current_date - 30), 0)::int tracked_days
@@ -103,11 +122,16 @@ export async function computeEstimates() {
     const trafficOrders = visits ? visits * 0.016 : null;
     // Need at least 3 days of history (2 comparisons) before stock activity means anything.
     const stockOrders = s.tracked_days >= 3 ? (s.activity * 1.6 * 30) / Math.max(1, s.tracked_days - 1) : null;
+    const reviewOrders = s.reviews_30d != null ? (s.reviews_30d * ORDERS_PER_REVIEW) / REVIEW_COVERAGE : null;
+    const signals: [string, number][] = [];
+    if (trafficOrders) signals.push(["traffic", trafficOrders]);
+    if (stockOrders != null) signals.push(["stock", Math.max(stockOrders, 1)]);
+    if (reviewOrders) signals.push(["reviews", reviewOrders]);
     let orders: number, basis: string;
-    if (trafficOrders && stockOrders) { orders = Math.sqrt(trafficOrders * Math.max(stockOrders, 1)); basis = "traffic+stock"; }
-    else if (trafficOrders) { orders = trafficOrders; basis = "traffic"; }
-    else if (stockOrders != null) { orders = Math.max(stockOrders, 1); basis = "stock"; }
-    else { orders = (800 + 250 * (s.active_ads ?? 0)) * 0.016; basis = "ads"; }
+    if (signals.length) {
+      orders = Math.exp(signals.reduce((a, [, v]) => a + Math.log(v), 0) / signals.length);
+      basis = signals.map(([k]) => k).join("+");
+    } else { orders = (800 + 250 * (s.active_ads ?? 0)) * 0.016; basis = "ads"; }
     const aov = Math.max(Number(s.avg_price ?? 35), 8) * 1.35;
     const revenue = Math.round(orders * aov);
     const shownVisits = visits ?? Math.round(orders / 0.016);
@@ -119,12 +143,13 @@ export async function computeEstimates() {
       on conflict (shop_id, day) do update set est_monthly_revenue = excluded.est_monthly_revenue,
         active_ads = excluded.active_ads, sales_activity = excluded.sales_activity`;
 
-    const products = await sql<{ id: string; best_seller_rank: number | null; ad_count: number; price: string | null; activity_30d: number | null }[]>`
-      select id, best_seller_rank, ad_count, price, activity_30d from products where shop_id = ${s.id} and available`;
+    const products = await sql<{ id: string; best_seller_rank: number | null; ad_count: number; price: string | null; activity_30d: number | null; reviews_30d: number | null }[]>`
+      select id, best_seller_rank, ad_count, price, activity_30d, reviews_30d from products where shop_id = ${s.id} and available`;
     const weights = products.map((p) => {
       const r = p.best_seller_rank ?? 60;
       const act = s.activity > 0 ? 1 + (p.activity_30d ?? 0) * 2 : 1;
-      return (1 / Math.pow(r, 0.9)) * (1 + Math.min(p.ad_count, 20) * 0.15) * act;
+      const rev = s.reviews_30d ? 1 + (p.reviews_30d ?? 0) / Math.max(s.reviews_30d, 1) * 4 : 1;
+      return (1 / Math.pow(r, 0.9)) * (1 + Math.min(p.ad_count, 20) * 0.15) * act * rev;
     });
     const total = weights.reduce((a, b) => a + b, 0) || 1;
     for (let i = 0; i < products.length; i++) {

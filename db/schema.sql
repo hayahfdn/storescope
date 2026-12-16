@@ -232,3 +232,25 @@ insert into ad_searches (platform, query, country)
 select 'meta', q, 'ALL'
 from unnest(array['free shipping', 'shop now', '50% off', 'limited stock', 'order now']) as q
 where not exists (select 1 from ad_searches);
+
+-- v0.4: review-count tracking, ad copy history, ad spend estimates
+alter table products add column if not exists review_count int;
+alter table products add column if not exists review_rating numeric;
+alter table products add column if not exists reviews_30d int;           -- new reviews in the last 30 days (scaled)
+alter table product_snapshots add column if not exists review_count int;
+alter table shops add column if not exists reviews_checked timestamptz;
+alter table shops add column if not exists reviews_30d int;
+alter table shops add column if not exists est_ad_spend numeric;          -- estimated monthly ad spend (USD), active ads
+alter table shops add column if not exists ad_spend_basis text;
+alter table ads add column if not exists est_spend numeric;               -- estimated lifetime spend (USD)
+alter table ads add column if not exists est_daily_spend numeric;
+alter table ads add column if not exists spend_basis text;                -- reported | reach | runtime
+alter table ads add column if not exists variants_7d int;                 -- copies added in the last 7 days
+create table if not exists ad_snapshots (
+  ad_id     text not null references ads(id) on delete cascade,
+  day       date not null default current_date,
+  variants  int,
+  eu_reach  bigint,
+  is_active boolean,
+  primary key (ad_id, day)
+);

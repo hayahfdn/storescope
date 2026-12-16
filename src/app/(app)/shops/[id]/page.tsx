@@ -52,10 +52,10 @@ export default async function ShopPage({ params, searchParams }: PageProps<"/sho
       </div>
 
       <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        <Stat label="Est. revenue/mo" value={fmtMoney(shop.est_monthly_revenue, shop.currency)} hint={shop.est_monthly_orders ? `~${fmtNum(shop.est_monthly_orders)} orders · ${BASIS[shop.estimate_basis] ?? "estimate"}` : "estimate"} />
+        <Stat label="Est. revenue/mo" value={fmtMoney(shop.est_monthly_revenue, shop.currency)} hint={shop.est_monthly_orders ? `~${fmtNum(shop.est_monthly_orders)} orders · ${basisLabel(shop.estimate_basis) ?? "estimate"}` : "estimate"} />
         <Stat label="Traffic" value={t.label} hint={t.visits === "<50K/mo" ? t.source : `${t.visits} · ${t.source}`} />
         <Stat label="Growth" value={<GrowthPill score={shop.growth_score} />} hint="30-day trend" />
-        <Stat label="Active ads" value={fmtNum(adStats.active)} hint={`${fmtNum(adStats.total)} total · +${adStats.last7} this week`} tone="signal" />
+        <Stat label="Active ads" value={fmtNum(adStats.active)} hint={`${shop.est_ad_spend ? `~${fmtMoney(shop.est_ad_spend)}/mo spend · ` : ""}+${adStats.last7} this week`} tone="signal" />
         <Stat label="Products" value={fmtNum(shop.product_count)} hint={`${fmtMoney(shop.min_price, shop.currency)} – ${fmtMoney(shop.max_price, shop.currency)}`} />
         <Stat label="Trustpilot" value={shop.trustpilot_rating ? `★ ${Number(shop.trustpilot_rating).toFixed(1)}` : "–"} hint={shop.trustpilot_reviews ? `${fmtNum(shop.trustpilot_reviews)} reviews` : "No rating found"} />
       </div>
@@ -123,7 +123,8 @@ async function Overview({ shop, snapshots, advertisers, adStats, id, folders }: 
   );
 }
 
-const BASIS: Record<string, string> = { "traffic+stock": "traffic + stock signals", traffic: "from traffic", stock: "from stock moves", ads: "from ad activity" };
+const BASIS_LABEL: Record<string, string> = { traffic: "traffic", stock: "stock moves", reviews: "new reviews", ads: "ad activity (rough)" };
+const basisLabel = (b?: string | null) => (b ? `from ${b.split("+").map((x) => BASIS_LABEL[x] ?? x).join(" + ")}` : undefined);
 
 function Profile({ shop }: { shop: any }) {
   const age = daysSince(shop.store_since ?? shop.oldest_product);
@@ -133,7 +134,10 @@ function Profile({ shop }: { shop: any }) {
     ["Location", [shop.city, shop.country].filter(Boolean).join(", ") || "–"],
     ["Ships to", shop.ships_to ? `${fmtNum(shop.ships_to)} ${shop.ships_to === 1 ? "country" : "countries"}` : "–"],
     ["Est. orders/mo", shop.est_monthly_orders ? `~${fmtNum(shop.est_monthly_orders)}` : "–"],
-    ["Estimate basis", BASIS[shop.estimate_basis] ?? "–"],
+    ["Estimate basis", basisLabel(shop.estimate_basis) ?? "–"],
+    ["New reviews (30d)", shop.reviews_30d != null ? fmtNum(shop.reviews_30d) : shop.reviews_checked ? "Tracking, needs 5+ days" : "–"],
+    ["Est. ad spend/mo", shop.est_ad_spend ? `~${fmtMoney(shop.est_ad_spend)}` : "–"],
+    ["Est. ROAS", shop.est_ad_spend > 0 && shop.est_monthly_revenue ? `${(Number(shop.est_monthly_revenue) / Number(shop.est_ad_spend)).toFixed(1)}×` : "–"],
     ["Stock activity", shop.sales_activity != null ? `${fmtNum(shop.sales_activity)} signals in 30 days` : "Needs 3+ daily scans"],
     ["Published products", fmtNum(shop.published_products ?? shop.product_count)],
   ];
@@ -164,7 +168,7 @@ async function Products({ id, sort, folders }: { id: number; sort: string; folde
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
-        {[["bestsellers", "Best sellers"], ["activity", "Selling now"], ["newest", "Newest"], ["ads", "Most advertised"], ["price", "Highest price"]].map(([k, l]) => (
+        {[["bestsellers", "Best sellers"], ["activity", "Selling now"], ["reviews", "New reviews"], ["newest", "Newest"], ["ads", "Most advertised"], ["price", "Highest price"]].map(([k, l]) => (
           <Link key={k} href={`/shops/${id}?tab=products&sort=${k}`} className={sort === k ? "btn-primary" : "btn-ghost"}>{l}</Link>
         ))}
         <a href={`/api/export/products?shop=${id}`} className="btn-ghost ml-auto">Export CSV</a>

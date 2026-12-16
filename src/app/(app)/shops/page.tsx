@@ -46,7 +46,7 @@ export default async function ShopsPage({ searchParams }: PageProps<"/shops">) {
         <Field label="Avg price min"><input name="minPrice" type="number" min={0} defaultValue={sp(params, "minPrice")} className="input" /></Field>
         <Field label="Avg price max"><input name="maxPrice" type="number" min={0} defaultValue={sp(params, "maxPrice")} className="input" /></Field>
         <Field label="Added"><Select name="added" value={sp(params, "added")} options={[["1", "Last 24h"], ["7", "Last 7 days"], ["30", "Last 30 days"]]} any="Any time" /></Field>
-        <Field label="Sort by"><Select name="sort" value={sp(params, "sort")} any={null} options={[["growth", "Growth"], ["revenue", "Est. revenue"], ["ads", "Active ads"], ["traffic", "Traffic"], ["activity", "Stock activity"], ["products", "Catalog size"], ["oldest", "Oldest store"], ["newest", "Recently found"]]} /></Field>
+        <Field label="Sort by"><Select name="sort" value={sp(params, "sort")} any={null} options={[["growth", "Growth"], ["revenue", "Est. revenue"], ["ads", "Active ads"], ["traffic", "Traffic"], ["activity", "Stock activity"], ["adspend", "Est. ad spend"], ["products", "Catalog size"], ["oldest", "Oldest store"], ["newest", "Recently found"]]} /></Field>
       </FilterBar>
 
       {rows.length === 0 ? <Empty title="No shops match these filters" /> : (

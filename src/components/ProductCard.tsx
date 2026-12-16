@@ -28,6 +28,9 @@ export function ProductCard({ p, folders }: { p: Row; folders: Row[] }) {
           <div><div className="text-[10px] uppercase text-muted">Est. rev/mo</div><div className="font-semibold">{fmtMoney(p.est_monthly_revenue, p.currency)}</div></div>
           <div><div className="text-[10px] uppercase text-muted">Est. units</div><div className="font-semibold">{fmtNum(p.est_monthly_units)}</div></div>
         </div>
+        {p.review_count > 0 && (
+          <div className="text-[11px] text-muted">★ {p.review_rating ? Number(p.review_rating).toFixed(1) : "–"} · {fmtNum(p.review_count)} reviews{p.reviews_30d > 0 && <span className="font-semibold text-mint"> · +{p.reviews_30d}/mo</span>}</div>
+        )}
         <div className="mt-auto flex items-center gap-2 pt-1">
           <Link href={`/shops/${p.shop_id}`} className="truncate text-xs font-medium text-signal hover:underline">{p.domain}</Link>
           <span className="text-[11px] text-muted">· {ago(p.published_at)}</span>

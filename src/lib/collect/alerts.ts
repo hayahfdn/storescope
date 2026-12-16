@@ -28,9 +28,33 @@ export async function generateAlerts() {
       join products p on p.id = cur.product_id
       join lateral (select price from product_snapshots ps where ps.product_id = cur.product_id and ps.day < cur.day
         order by day desc limit 1) prev on true
-      where p.shop_id = ${t.shop_id} and cur.day = current_date and prev.price is distinct from cur.price`;
+      where p.shop_id = ${t.shop_id} and cur.day = current_date and prev.price is not null and cur.price is not null and prev.price <> cur.price`;
     for (const c of priceChanges.slice(0, 5))
       await add(t.shop_id, "price_change", `${t.domain}: "${c.title}" ${Number(c.old)} → ${Number(c.new)}`, c);
+
+    const stock = await sql<{ title: string; now: boolean }[]>`
+      select p.title, cur.available now
+      from product_snapshots cur
+      join products p on p.id = cur.product_id
+      join lateral (select available from product_snapshots ps where ps.product_id = cur.product_id and ps.day < cur.day
+        order by day desc limit 1) prev on true
+      where p.shop_id = ${t.shop_id} and cur.day = current_date and prev.available is not null and cur.available is not null and prev.available <> cur.available`;
+    const soldOut = stock.filter((x) => !x.now), restocked = stock.filter((x) => x.now);
+    if (soldOut.length && soldOut.length <= 10)
+      await add(t.shop_id, "sold_out", `${t.domain}: sold out of ${soldOut.slice(0, 3).map((x) => `"${x.title}"`).join(", ")}${soldOut.length > 3 ? ` and ${soldOut.length - 3} more` : ""}`, soldOut);
+    if (restocked.length && restocked.length <= 10)
+      await add(t.shop_id, "restock", `${t.domain} restocked ${restocked.slice(0, 3).map((x) => `"${x.title}"`).join(", ")}`, restocked);
+
+    const surge = await sql<{ title: string; reviews_30d: number }[]>`
+      select title, reviews_30d from products where shop_id = ${t.shop_id} and reviews_30d >= 15
+      order by reviews_30d desc limit 3`;
+    for (const p of surge)
+      await add(t.shop_id, "review_surge", `${t.domain}: "${p.title}" is picking up reviews fast`, p);
+
+    const [scaling] = await sql<{ n: number; copies: number }[]>`
+      select count(*)::int n, coalesce(sum(variants_7d), 0)::int copies from ads
+      where shop_id = ${t.shop_id} and is_active and variants_7d >= 3`;
+    if (scaling.n) await add(t.shop_id, "ads_scaling", `${t.domain} is scaling ${scaling.n} ad${scaling.n > 1 ? "s" : ""} (+${scaling.copies} copies this week)`, scaling);
 
     const [ads] = await sql<{ n: number }[]>`
       select count(*)::int n from ads where shop_id = ${t.shop_id} and first_seen > now() - interval '26 hours'`;
