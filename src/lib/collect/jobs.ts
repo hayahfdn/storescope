@@ -61,8 +61,9 @@ export const STEPS: Record<string, Step> = {
     return { ok, failed, products, queued: shops.length };
   },
 
-  traffic: async () => (new Date().getUTCDay() === 1 || process.env.FORCE_WEEKLY ? updateTrafficRanks() : { skipped: "runs on Mondays" }),
-  trustpilot: async () => (new Date().getUTCDay() === 1 || process.env.FORCE_WEEKLY ? updateTrustpilot(40) : { skipped: "runs on Mondays" }),
+  // Both only touch shops not checked in the last 6 days, so new shops get data the next day.
+  traffic: async () => updateTrafficRanks(!!process.env.FORCE_WEEKLY),
+  trustpilot: async () => updateTrustpilot(40),
 
   finalize: async () => {
     await refreshAdRollups();

@@ -22,6 +22,7 @@ export const sql =
     max: Number(process.env.DB_POOL ?? 5),
     idle_timeout: 20,
     prepare: false, // required for Supabase's transaction pooler
+    onnotice: () => {},
     ssl: local ? false : "require",
     transform: { undefined: null },
   });

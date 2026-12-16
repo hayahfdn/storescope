@@ -1,6 +1,7 @@
 import { sql } from "../db";
 import { analyzeStorefront, bestSellerHandles, classifyNiche, decode } from "../detect";
 import { getJson, getText, sleep, toDomain } from "../http";
+import { fetchShopMeta, waybackFirstCapture } from "./signals";
 
 interface ShopifyVariant { price: string; compare_at_price: string | null; available?: boolean }
 interface ShopifyProduct {
@@ -38,7 +39,7 @@ export interface ScanResult { domain: string; ok: boolean; products: number; new
 
 /** Fetch storefront + catalog + best-seller order for one shop and store everything. */
 export async function scanShop(shopId: number): Promise<ScanResult> {
-  const [shop] = await sql<{ domain: string }[]>`select domain from shops where id = ${shopId}`;
+  const [shop] = await sql<{ domain: string; store_since: string | null }[]>`select domain, store_since from shops where id = ${shopId}`;
   if (!shop) throw new Error(`shop ${shopId} not found`);
   const base = `https://${shop.domain}`;
   try {
@@ -46,7 +47,9 @@ export async function scanShop(shopId: number): Promise<ScanResult> {
     if (home.status >= 400) throw new Error(`homepage HTTP ${home.status}`);
     const info = analyzeStorefront(home.text);
     const products = await fetchProducts(base);
-    const isShopify = info.isShopify || products !== null;
+    const meta = await fetchShopMeta(base);
+    const isShopify = info.isShopify || products !== null || !!meta;
+    const since = shop.store_since ? null : await waybackFirstCapture(shop.domain);
 
     let bestHandles: string[] = [];
     if (isShopify) {
@@ -58,9 +61,23 @@ export async function scanShop(shopId: number): Promise<ScanResult> {
     let newProducts = 0;
     const prices: number[] = [];
     if (products && products.length) {
-      const known = new Set(
-        (await sql<{ id: string }[]>`select id::text from products where shop_id = ${shopId}`).map((r) => r.id),
+      const prev = new Map(
+        (await sql<{ id: string; updated_at: Date | null; variants_available: number | null }[]>`
+          select id::text, updated_at, variants_available from products where shop_id = ${shopId}`).map((r) => [r.id, r]),
       );
+      // A product "changed" when its updated_at moved or its in-stock variant count changed since the last scan.
+      // Shopify bumps updated_at on inventory changes, so this is a free, per-product sales activity signal.
+      // If most of the catalog changed at once it was a bulk edit (theme/app sync), not sales, so ignore that scan.
+      const changedIds = new Set<string>();
+      for (const p of products) {
+        const old = prev.get(String(p.id));
+        if (!old) continue;
+        const va = p.variants.filter((v) => v.available !== false).length;
+        const moved = old.updated_at && new Date(p.updated_at).getTime() !== new Date(old.updated_at).getTime();
+        if (moved || (old.variants_available != null && old.variants_available !== va)) changedIds.add(String(p.id));
+      }
+      const bulk = prev.size >= 15 && changedIds.size > prev.size * 0.6;
+      if (bulk) changedIds.clear();
       for (const p of products) {
         const priceList = p.variants.map((v) => Number(v.price)).filter((n) => !Number.isNaN(n));
         const price = priceList.length ? Math.min(...priceList) : null;
@@ -68,41 +85,54 @@ export async function scanShop(shopId: number): Promise<ScanResult> {
         const available = p.variants.some((v) => v.available !== false);
         const tags = Array.isArray(p.tags) ? p.tags : String(p.tags ?? "").split(",").map((t) => t.trim()).filter(Boolean);
         if (price != null) prices.push(price);
-        if (!known.has(String(p.id))) newProducts++;
+        if (!prev.has(String(p.id))) newProducts++;
+        const variantsAvailable = p.variants.filter((v) => v.available !== false).length;
+        const changed = changedIds.has(String(p.id));
         const rank = rankOf.get(p.handle.toLowerCase()) ?? null;
         await sql`
           insert into products (id, shop_id, handle, title, product_type, vendor, tags, price, compare_at_price,
-            image_url, variants_count, available, published_at, created_at, updated_at, best_seller_rank, last_seen)
+            image_url, variants_count, available, published_at, created_at, updated_at, best_seller_rank, last_seen,
+            variants_available, last_activity)
           values (${p.id}, ${shopId}, ${p.handle}, ${decode(p.title) ?? p.title}, ${p.product_type || null}, ${p.vendor || null},
             ${tags.slice(0, 40)}, ${price}, ${cmp}, ${p.images?.[0]?.src ?? null}, ${p.variants.length}, ${available},
-            ${p.published_at}, ${p.created_at}, ${p.updated_at}, ${rank}, now())
+            ${p.published_at}, ${p.created_at}, ${p.updated_at}, ${rank}, now(), ${variantsAvailable}, ${changed ? new Date() : null})
           on conflict (id) do update set
             title = excluded.title, product_type = excluded.product_type, tags = excluded.tags,
             price = excluded.price, compare_at_price = excluded.compare_at_price, image_url = excluded.image_url,
             variants_count = excluded.variants_count, available = excluded.available,
-            updated_at = excluded.updated_at, best_seller_rank = excluded.best_seller_rank, last_seen = now()`;
+            updated_at = excluded.updated_at, best_seller_rank = excluded.best_seller_rank, last_seen = now(),
+            variants_available = excluded.variants_available,
+            last_activity = coalesce(excluded.last_activity, products.last_activity)`;
         await sql`
-          insert into product_snapshots (product_id, price, best_seller_rank, available)
-          values (${p.id}, ${price}, ${rank}, ${available})
+          insert into product_snapshots (product_id, price, best_seller_rank, available, updated_at, variants_available, changed)
+          values (${p.id}, ${price}, ${rank}, ${available}, ${p.updated_at}, ${variantsAvailable}, ${changed})
           on conflict (product_id, day) do update set price = excluded.price,
-            best_seller_rank = excluded.best_seller_rank, available = excluded.available`;
+            best_seller_rank = excluded.best_seller_rank, available = excluded.available, updated_at = excluded.updated_at,
+            variants_available = excluded.variants_available, changed = product_snapshots.changed or excluded.changed`;
       }
     }
 
     const niche = products?.length
       ? classifyNiche(products.slice(0, 120).map((p) => `${p.title} ${p.product_type} ${Array.isArray(p.tags) ? p.tags.join(" ") : p.tags}`))
       : null;
+    const created = (products ?? []).map((p) => p.created_at).filter(Boolean).sort();
+    const oldest = created[0] ? created[0].slice(0, 10) : null;
     const avg = prices.length ? prices.reduce((a, b) => a + b, 0) / prices.length : null;
 
     await sql`
       update shops set
-        name = coalesce(${info.name}, name), description = coalesce(${info.description}, description),
+        name = coalesce(${info.name ?? meta?.name ?? null}, name), description = coalesce(${info.description}, description),
         logo_url = coalesce(${info.logoUrl}, logo_url), is_shopify = ${isShopify},
-        currency = coalesce(${info.currency}, currency), country = coalesce(${info.country}, country),
+        currency = coalesce(${meta?.currency ?? info.currency}, currency), country = coalesce(${meta?.country ?? info.country}, country),
+        city = coalesce(${meta?.city ?? null}, city), myshopify_domain = coalesce(${meta?.myshopify_domain ?? null}, myshopify_domain),
+        ships_to = coalesce(${meta?.ships_to_countries?.length ?? null}, ships_to),
+        published_products = coalesce(${meta?.published_products_count ?? null}, published_products),
+        store_since = coalesce(store_since, ${since}),
+        oldest_product = coalesce(${oldest}, oldest_product),
         language = coalesce(${info.language}, language), niche = coalesce(${niche}, niche),
         theme_name = coalesce(${info.themeName}, theme_name),
         apps = ${sql.json(info.apps)}, tech = ${sql.json(info.tech)}, socials = ${sql.json(info.socials)},
-        product_count = ${products?.length ?? null},
+        product_count = ${products?.length ?? meta?.published_products_count ?? null},
         min_price = ${prices.length ? Math.min(...prices) : null}, max_price = ${prices.length ? Math.max(...prices) : null},
         avg_price = ${avg}, last_checked = now(), check_error = null
       where id = ${shopId}`;
