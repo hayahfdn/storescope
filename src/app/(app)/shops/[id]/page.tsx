@@ -5,10 +5,13 @@ import { ProductCard } from "@/components/ProductCard";
 import { BehaviourView } from "@/components/Behaviour";
 import { SaveMenu } from "@/components/SaveMenu";
 import { Empty, GrowthPill, ShopBadge, Sparkline, Stat, Tabs } from "@/components/ui";
-import { rescanShopAction, toggleTrackAction } from "@/lib/actions";
+import { rescanShopAction, scanAllAdsAction, toggleTrackAction } from "@/lib/actions";
 import { ago, daysSince, fmtDate, fmtMoney, fmtNum, sp, trafficTier, type SP } from "@/lib/format";
+import { APP_CATEGORY } from "@/lib/apps";
 import { shopBehaviour } from "@/lib/behaviour";
 import { getShop, listAds, listFolders, shopProducts, similarShops } from "@/lib/queries";
+
+export const maxDuration = 300;
 
 export default async function ShopPage({ params, searchParams }: PageProps<"/shops/[id]">) {
   const id = Number((await params).id);
@@ -48,6 +51,10 @@ export default async function ShopPage({ params, searchParams }: PageProps<"/sho
             <input type="hidden" name="shopId" value={id} />
             <input type="hidden" name="ads" value="1" />
             <button className="btn-ghost">↻ Refresh</button>
+          </form>
+          <form action={scanAllAdsAction}>
+            <input type="hidden" name="shopId" value={id} />
+            <button className="btn-ghost" title="Look this brand up in Meta, TikTok, Google/YouTube, Snapchat, Pinterest and LinkedIn ad libraries now">▶ Scan all ad platforms</button>
           </form>
           <SaveMenu type="shop" id={id} folders={folders} />
         </div>
@@ -140,6 +147,8 @@ function Profile({ shop }: { shop: any }) {
     ["Estimate basis", basisLabel(shop.estimate_basis) ?? "–"],
     ["New reviews (30d)", shop.reviews_30d != null ? fmtNum(shop.reviews_30d) : shop.reviews_checked ? "Tracking, needs 5+ days" : "–"],
     ["Est. ad spend/mo", shop.est_ad_spend ? `~${fmtMoney(shop.est_ad_spend)}` : "–"],
+    ["Ad views (all ads)", shop.est_impressions ? `~${fmtNum(shop.est_impressions)}` : "–"],
+    ["Ads last checked", shop.ads_checked ? ago(shop.ads_checked) : "daily (Meta)"],
     ["Est. ROAS", shop.est_ad_spend > 0 && shop.est_monthly_revenue ? `${(Number(shop.est_monthly_revenue) / Number(shop.est_ad_spend)).toFixed(1)}×` : "–"],
     ["Stock activity", shop.sales_activity != null ? `${fmtNum(shop.sales_activity)} signals in 30 days` : "Needs 3+ daily scans"],
     ["Published products", fmtNum(shop.published_products ?? shop.product_count)],
@@ -221,8 +230,19 @@ function Tech({ shop }: { shop: any }) {
           ))}
         </dl>
       </div>
-      {block("Apps", shop.apps ?? [])}
-      {block("Pixels & payments", shop.tech ?? [])}
+      <div className="card p-4 md:col-span-2">
+        <h3 className="mb-2 font-display font-semibold">Apps & tools by purpose</h3>
+        {(shop.apps ?? []).length ? (
+          <dl className="space-y-2 text-sm">
+            {Object.entries((shop.apps as string[]).reduce((m: Record<string, string[]>, a) => { const c = APP_CATEGORY[a] ?? "Other"; (m[c] ??= []).push(a); return m; }, {}))
+              .sort(([a], [b]) => a.localeCompare(b)).map(([cat, apps]) => (
+                <div key={cat} className="flex flex-wrap items-baseline gap-1.5"><dt className="w-44 shrink-0 text-muted">{cat}</dt>
+                  {apps.map((i) => <Link key={i} href={`/shops?app=${encodeURIComponent(i)}`} className="chip bg-paper text-[12px] hover:bg-line">{i}</Link>)}</div>
+              ))}
+          </dl>
+        ) : <p className="text-sm text-muted">Nothing detected.</p>}
+      </div>
+      {block("Ad pixels & payments", shop.tech ?? [])}
     </div>
   );
 }

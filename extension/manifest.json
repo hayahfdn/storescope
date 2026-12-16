@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "StoreScope",
   "short_name": "StoreScope",
-  "version": "0.2.0",
-  "description": "See StoreScope data for the store you're browsing: sales estimates, best sellers, ads, theme and apps.",
+  "version": "0.3.0",
+  "description": "StoreScope for the store you are browsing: sales estimates, ads on every platform, behaviour and tools. Updates itself from your StoreScope app.",
   "action": {
     "default_popup": "popup.html",
     "default_title": "StoreScope",

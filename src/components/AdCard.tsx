@@ -53,9 +53,16 @@ export function AdCard({ ad, folders }: { ad: Row; folders: Row[] }) {
           <div><div className="text-[10px] uppercase text-muted">Copies</div><div className="font-semibold">{ad.variants ?? 1}</div></div>
           <div title={ad.spend_basis === "reported" ? "Spend range published by the platform" : ad.spend_basis === "reach" ? "Estimated from EU reach" : "Rough estimate from run time and copies"}>
             <div className="text-[10px] uppercase text-muted">Est. spend</div><div className="font-semibold">{ad.est_spend != null ? `${ad.spend_basis === "reported" ? "" : "~"}${fmtMoney(ad.est_spend)}` : "–"}</div></div>
-          <div><div className="text-[10px] uppercase text-muted">{ad.eu_reach ? "EU reach" : ad.views ? "Views" : "Format"}</div>
-            <div className="font-semibold">{ad.eu_reach ? fmtNum(ad.eu_reach) : ad.views ? fmtNum(ad.views) : (ad.media_type ?? "–")}</div></div>
+          <div title={ad.impressions_low != null || ad.impressions_high != null ? `Published impressions: ${fmtNum(ad.impressions_low)}–${fmtNum(ad.impressions_high)}` : ad.eu_reach ? `EU reach ${fmtNum(ad.eu_reach)}` : "Estimated from spend"}>
+            <div className="text-[10px] uppercase text-muted">Views</div>
+            <div className="font-semibold">{ad.est_impressions ? `${ad.spend_basis === "runtime" ? "~" : ""}${fmtNum(ad.est_impressions)}` : ad.views ? fmtNum(ad.views) : "–"}</div></div>
         </div>
+        {(ad.countries?.length > 0 || ad.last_shown) && (
+          <div className="truncate text-[11px] text-muted" title={ad.countries?.join(", ")}>
+            {ad.countries?.length ? `📍 ${ad.countries.slice(0, 6).join(", ")}${ad.countries.length > 6 ? ` +${ad.countries.length - 6}` : ""}` : ""}
+            {ad.last_shown ? ` · last shown ${ago(ad.last_shown)}` : ""}
+          </div>
+        )}
         <div className="flex items-center gap-2">
           {ad.shop_id ? <Link href={`/shops/${ad.shop_id}`} className="truncate text-xs font-medium text-signal hover:underline">{ad.domain ?? ad.landing_domain}</Link>
             : <span className="truncate text-xs text-muted">{ad.landing_domain ?? ""}</span>}

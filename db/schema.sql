@@ -268,3 +268,16 @@ create table if not exists store_events (
 create unique index if not exists store_events_uniq on store_events (shop_id, day, kind, title);
 create index if not exists store_events_day_idx on store_events (day desc);
 alter table shop_snapshots add column if not exists on_sale_share numeric;   -- share of products with a compare-at price
+
+-- v0.6: richer ad transparency data
+alter table ads add column if not exists impressions_low bigint;
+alter table ads add column if not exists impressions_high bigint;
+alter table ads add column if not exists est_impressions bigint;         -- best estimate of views across all regions
+alter table ads add column if not exists spend_currency text;
+alter table ads add column if not exists country_reach jsonb;             -- {"DE": 12000, ...} or shares
+alter table ads add column if not exists demographics jsonb;              -- age/gender breakdown when published
+alter table ads add column if not exists targeting jsonb;                 -- published targeting (age range, gender, locations)
+alter table ads add column if not exists last_shown date;
+alter table products add column if not exists est_ad_spend numeric;
+alter table shops add column if not exists est_impressions bigint;
+alter table shops add column if not exists ads_checked timestamptz;

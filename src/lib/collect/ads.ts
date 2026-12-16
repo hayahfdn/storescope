@@ -1,6 +1,7 @@
 import { sql } from "../db";
 import { isLikelyStoreDomain, toDomain } from "../http";
 import { ACTORS, PRICE_PER_RESULT, runActor } from "./apify";
+import { CPM, extractAdFields } from "./adfields";
 import { upsertShop } from "./shopify";
 
 type Any = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -165,19 +166,35 @@ export async function saveAds(ads: NormalizedAd[], opts: { discover?: boolean; s
           followers = coalesce(excluded.followers, advertisers.followers),
           shop_id = coalesce(advertisers.shop_id, excluded.shop_id), last_seen = now()`;
     }
+    const f = extractAdFields(ad.raw ?? {});
+    const countries = ad.countries.length ? ad.countries : f.countries;
+    const spendLow = ad.spendLow ?? f.spend?.[0] ?? null, spendHigh = ad.spendHigh ?? f.spend?.[1] ?? null;
+    const euReach = ad.euReach ?? (f.reach != null ? Math.round(f.reach) : null);
+    const lastShown = f.lastShown && !Number.isNaN(new Date(f.lastShown).getTime()) ? new Date(f.lastShown).toISOString().slice(0, 10) : null;
     await sql`
       insert into ads (id, platform, advertiser_id, shop_id, body, title, cta, link_url, landing_domain, media_type,
         image_url, video_url, platforms, countries, start_date, end_date, is_active, variants, eu_reach,
-        spend_low, spend_high, likes, views, raw)
+        spend_low, spend_high, likes, views, raw, impressions_low, impressions_high, spend_currency, country_reach,
+        demographics, targeting, last_shown)
       values (${ad.id}, ${ad.platform}, ${ad.advertiser?.id ?? null}, ${shopId}, ${ad.body}, ${ad.title}, ${ad.cta},
-        ${ad.linkUrl}, ${domain}, ${ad.mediaType}, ${ad.imageUrl}, ${ad.videoUrl}, ${ad.platforms}, ${ad.countries},
-        ${ad.startDate}, ${ad.endDate}, ${ad.isActive}, ${ad.variants}, ${ad.euReach}, ${ad.spendLow}, ${ad.spendHigh},
-        ${ad.likes}, ${ad.views}, ${sql.json(ad.raw)})
+        ${ad.linkUrl}, ${domain}, ${ad.mediaType}, ${ad.imageUrl}, ${ad.videoUrl}, ${ad.platforms}, ${countries},
+        ${ad.startDate}, ${ad.endDate}, ${ad.isActive}, ${ad.variants}, ${euReach}, ${spendLow}, ${spendHigh},
+        ${ad.likes}, ${ad.views}, ${sql.json(ad.raw)}, ${f.impressions?.[0] ?? null}, ${f.impressions?.[1] ?? null},
+        ${f.currency}, ${f.countryReach ? sql.json(f.countryReach) : null}, ${f.demographics ? sql.json(f.demographics as never) : null},
+        ${f.targeting ? sql.json(f.targeting as never) : null}, ${lastShown})
       on conflict (id) do update set is_active = excluded.is_active, end_date = excluded.end_date,
         variants = greatest(ads.variants, excluded.variants), eu_reach = coalesce(excluded.eu_reach, ads.eu_reach),
         image_url = coalesce(excluded.image_url, ads.image_url), video_url = coalesce(excluded.video_url, ads.video_url),
         shop_id = coalesce(ads.shop_id, excluded.shop_id), likes = coalesce(excluded.likes, ads.likes),
-        views = coalesce(excluded.views, ads.views), last_seen = now()`;
+        views = coalesce(excluded.views, ads.views), last_seen = now(),
+        countries = case when cardinality(excluded.countries) > 0 then excluded.countries else ads.countries end,
+        spend_low = coalesce(excluded.spend_low, ads.spend_low), spend_high = coalesce(excluded.spend_high, ads.spend_high),
+        impressions_low = coalesce(excluded.impressions_low, ads.impressions_low),
+        impressions_high = coalesce(excluded.impressions_high, ads.impressions_high),
+        spend_currency = coalesce(excluded.spend_currency, ads.spend_currency),
+        country_reach = coalesce(excluded.country_reach, ads.country_reach),
+        demographics = coalesce(excluded.demographics, ads.demographics),
+        targeting = coalesce(excluded.targeting, ads.targeting), last_shown = coalesce(excluded.last_shown, ads.last_shown)`;
     await sql`
       insert into ad_snapshots (ad_id, variants, eu_reach, is_active) values (${ad.id}, ${ad.variants}, ${ad.euReach}, ${ad.isActive})
       on conflict (ad_id, day) do update set variants = greatest(ad_snapshots.variants, excluded.variants),
@@ -304,33 +321,79 @@ export async function refreshAdRollups() {
 }
 
 /**
- * Ad spend and scaling. Nobody outside the advertiser knows real spend, so this is a labelled estimate:
- *  - reported: the platform published a spend range (political/EU ads) → midpoint
- *  - reach:    Meta's EU reach × 1.5 impressions per person × $8 CPM
- *  - runtime:  days running × $8/day × √copies (long-running, many-copy ads are the ones being funded)
+ * Views, spend and scaling per ad. Platforms only publish exact figures in some cases, so every number
+ * records its basis, best first:
+ *  - reported:    the library published a spend range → midpoint
+ *  - impressions: the library published impressions (TikTok, LinkedIn, Google, Snap under EU rules) × platform CPM
+ *  - reach:       Meta/Pinterest EU reach × 1.5 impressions per person × platform CPM
+ *  - runtime:     days running × $8/day × √copies (long-running, many-copy ads are the funded ones)
  * Scaling = copies Meta added in the last 7 days, from daily ad snapshots.
  */
 export async function computeAdMetrics() {
+  const cpm = sql`(case when a.platform = 'google' and a.media_type = 'video' then ${CPM.youtube}
+    ${sql.unsafe(Object.entries(CPM).map(([k, v]) => `when a.platform = '${k}' then ${v}`).join(" "))} else 10 end)`;
+  const days = sql`greatest(1, coalesce(coalesce(a.end_date, a.last_shown, current_date) - a.start_date, 1))`;
   await sql`
-    update ads set
-      spend_basis = case when spend_low is not null or spend_high is not null then 'reported'
-                         when eu_reach > 0 then 'reach' else 'runtime' end,
-      est_spend = round(case
-        when spend_low is not null or spend_high is not null then (coalesce(spend_low, spend_high) + coalesce(spend_high, spend_low)) / 2
-        when eu_reach > 0 then eu_reach * 1.5 * 8 / 1000
-        else greatest(1, coalesce(coalesce(end_date, current_date) - start_date, 1)) * 8 * sqrt(greatest(variants, 1)) end)`;
+    update ads a set
+      spend_basis = case when a.spend_low is not null or a.spend_high is not null then 'reported'
+                         when a.impressions_low is not null or a.impressions_high is not null then 'impressions'
+                         when a.eu_reach > 0 then 'reach' else 'runtime' end,
+      est_impressions = round(case
+        when a.impressions_low is not null and a.impressions_high is not null then (a.impressions_low + a.impressions_high) / 2.0
+        when a.impressions_high is not null then a.impressions_high / 2.0
+        when a.impressions_low is not null then a.impressions_low * 1.5
+        when a.eu_reach > 0 then a.eu_reach * 1.5
+        when a.views > 0 then a.views
+        else ${days} * 8 * sqrt(greatest(a.variants, 1)) / ${cpm} * 1000 end)`;
   await sql`
-    update ads set est_daily_spend = round(est_spend / greatest(1, coalesce(coalesce(end_date, current_date) - start_date, 1)), 2)`;
+    update ads a set est_spend = round(case
+        when a.spend_low is not null or a.spend_high is not null then (coalesce(a.spend_low, a.spend_high) + coalesce(a.spend_high, a.spend_low)) / 2
+        else a.est_impressions * ${cpm} / 1000.0 end)`;
+  await sql`update ads a set est_daily_spend = round(a.est_spend / ${days}, 2)`;
   await sql`
     update ads a set variants_7d = greatest(0, a.variants - x.v) from (
       select distinct on (ad_id) ad_id, variants v from ad_snapshots
       where day <= current_date - 6 order by ad_id, day desc
     ) x where x.ad_id = a.id`;
   await sql`
-    update shops s set est_ad_spend = x.spend, ad_spend_basis = x.basis from (
-      select shop_id, round(sum(est_daily_spend) * 30) spend,
-        case when bool_and(spend_basis = 'runtime') then 'runtime' else 'reach' end basis
-      from ads where is_active and shop_id is not null group by 1
+    update shops s set est_ad_spend = x.spend, ad_spend_basis = x.basis, est_impressions = x.imp from (
+      select shop_id, round(sum(est_daily_spend) filter (where is_active) * 30) spend,
+        round(sum(est_impressions)) imp,
+        (array_agg(spend_basis order by case spend_basis when 'reported' then 0 when 'impressions' then 1 when 'reach' then 2 else 3 end))[1] basis
+      from ads where shop_id is not null group by 1
     ) x where x.shop_id = s.id`;
   await sql`update shops set est_ad_spend = 0 where active_ads = 0 and est_ad_spend > 0`;
+  await sql`
+    update products p set est_ad_spend = x.spend from (
+      select product_id, round(sum(est_daily_spend) * 30) spend from ads where is_active and product_id is not null group by 1
+    ) x where x.product_id = p.id`;
+}
+
+/**
+ * On-demand: look one brand up in every ad library at once (Meta by domain, Google by domain, the rest by
+ * brand name with matching). Paid lookups stay inside the monthly Apify cap; Snap is free.
+ */
+export async function collectAllForShop(shopId: number, opts: { max?: number } = {}) {
+  const [s] = await sql<{ domain: string; name: string | null }[]>`select domain, name from shops where id = ${shopId}`;
+  if (!s) return { saved: 0, errors: ["shop not found"] };
+  const max = opts.max ?? 30;
+  const brand = (s.name ?? s.domain.split(".")[0]).trim();
+  const match = { domain: s.domain, brand };
+  const jobs: [string, () => Promise<{ saved: number }>][] = [
+    ["meta", () => collectMetaForShop(shopId, s.domain, Math.max(max, 60))],
+    ...(["google", "tiktok", "snap", "pinterest", "linkedin"] as const).map((p) =>
+      [p, () => collectPlatform(p, p === "google" ? s.domain : brand, { max, shopId, match })] as [string, () => Promise<{ saved: number }>]),
+  ];
+  const results = await Promise.allSettled(jobs.map(([, fn]) => fn()));
+  const byPlatform: Record<string, number | string> = {};
+  let saved = 0;
+  results.forEach((r, i) => {
+    const name = jobs[i][0];
+    if (r.status === "fulfilled") { byPlatform[name] = r.value.saved; saved += r.value.saved; }
+    else byPlatform[name] = `error: ${r.reason instanceof Error ? r.reason.message : String(r.reason)}`.slice(0, 160);
+  });
+  await sql`update shops set ads_checked = now() where id = ${shopId}`;
+  await sql`update tracked_shops set extras_checked = now() where shop_id = ${shopId}`;
+  await refreshAdRollups();
+  return { saved, byPlatform };
 }

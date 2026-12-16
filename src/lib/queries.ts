@@ -208,6 +208,8 @@ export async function listAds(f: AdFilters) {
     select a.id, a.platform, a.advertiser_id, a.shop_id, a.product_id, a.body, a.title, a.cta, a.link_url, a.landing_domain,
       a.media_type, a.image_url, a.video_url, a.platforms, a.countries, a.start_date, a.end_date, a.is_active,
       a.variants, a.eu_reach, a.spend_low, a.spend_high, a.likes, a.views, a.first_seen,
+      a.est_spend, a.est_daily_spend, a.spend_basis, a.variants_7d, a.est_impressions, a.impressions_low, a.impressions_high,
+      a.last_shown, a.country_reach,
       v.name adv_name, v.avatar_url adv_avatar, s.domain, s.niche
     from ads a left join advertisers v on v.id = a.advertiser_id left join shops s on s.id = a.shop_id
     ${where} order by ${order} limit ${PAGE_SIZE} offset ${(page - 1) * PAGE_SIZE}`;

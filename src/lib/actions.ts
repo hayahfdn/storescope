@@ -5,7 +5,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { sql } from "./db";
 import { scanShop, upsertShop } from "./collect/shopify";
-import { collectMetaForShop, refreshAdRollups } from "./collect/ads";
+import { collectMetaForShop, refreshAdRollups, collectAllForShop } from "./collect/ads";
 import { computeEstimates } from "./collect/enrich";
 import { sessionToken } from "./auth";
 
@@ -43,6 +43,13 @@ export async function rescanShopAction(form: FormData) {
     await collectMetaForShop(id, shop.domain, 60);
     await refreshAdRollups();
   }
+  await computeEstimates();
+  revalidatePath(`/shops/${id}`);
+}
+
+export async function scanAllAdsAction(form: FormData) {
+  const id = Number(s(form, "shopId"));
+  await collectAllForShop(id).catch(() => null);
   await computeEstimates();
   revalidatePath(`/shops/${id}`);
 }

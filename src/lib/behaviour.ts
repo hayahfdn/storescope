@@ -1,26 +1,12 @@
 import { connection } from "next/server";
 import { sql } from "./db";
+import { APP_CATEGORY } from "./apps";
 import type { Row } from "./queries";
 
-/** What each detected app says about how a store markets itself. */
-export const APP_CATEGORY: Record<string, string> = {
-  Klaviyo: "Email & SMS", Omnisend: "Email & SMS", Privy: "Email & SMS", Attentive: "Email & SMS", Postscript: "Email & SMS",
-  "Judge.me": "Reviews", Loox: "Reviews", Yotpo: "Reviews", Okendo: "Reviews", Stamped: "Reviews", Junip: "Reviews",
-  "Reviews.io": "Reviews", "Trustpilot widget": "Reviews",
-  Recharge: "Subscriptions", Skio: "Subscriptions", "Stay AI": "Subscriptions", "Seal Subscriptions": "Subscriptions",
-  "Smile.io": "Loyalty", LoyaltyLion: "Loyalty", Growave: "Loyalty", "Swym Wishlist": "Loyalty",
-  Rebuy: "Upsells & bundles", AfterSell: "Upsells & bundles", ReConvert: "Upsells & bundles", "Kaching Bundles": "Upsells & bundles", Bold: "Upsells & bundles",
-  PageFly: "Landing pages", GemPages: "Landing pages", Shogun: "Landing pages", "Zipify Pages": "Landing pages", Replo: "Landing pages",
-  Afterpay: "Buy now, pay later", Klarna: "Buy now, pay later", Sezzle: "Buy now, pay later", "Shop Pay Installments": "Buy now, pay later",
-  Intelligems: "Price testing", "Triple Whale": "Attribution", Elevar: "Attribution", Northbeam: "Attribution",
-  Hotjar: "CRO analytics", "Microsoft Clarity": "CRO analytics", "Lucky Orange": "CRO analytics",
-  Gorgias: "Support", Tidio: "Support", Zendesk: "Support", Intercom: "Support",
-  Weglot: "Translation", Langify: "Translation", Route: "Shipping protection", Vitals: "All-in-one",
-  Searchanise: "Search", "Boost Commerce": "Search", Algolia: "Search",
-};
 const PIXEL_CHANNEL: Record<string, string> = {
   "Meta Pixel": "meta", "TikTok Pixel": "tiktok", "Google Ads": "google", "Pinterest Tag": "pinterest",
   "Snapchat Pixel": "snap", "Microsoft Ads": "microsoft", "Reddit Pixel": "reddit", "Twitter/X Pixel": "x",
+  "LinkedIn Insight": "linkedin", "Quora Pixel": "quora", "Taboola Pixel": "taboola", "Outbrain Pixel": "outbrain", "Criteo": "criteo", "AppLovin Axon": "applovin",
 };
 
 const median = (xs: number[]) => {
@@ -138,10 +124,14 @@ export async function shopBehaviour(shopId: number) {
     if (ad.stopped >= 5) insights.push(killRate >= 0.5 ? `Cuts losers fast: ${Math.round(killRate * 100)}% of stopped ads ran 7 days or less.` : `Gives ads time: median stopped ad ran ${Math.round(Number(ad.median_life))} days.`);
     if (ad.evergreen) insights.push(`${ad.evergreen} evergreen ad${ad.evergreen > 1 ? "s" : ""} running 30+ days (likely winners).`);
   }
-  if (stack.has("Subscriptions") || stack.has("Loyalty")) insights.push(`Invests in retention (${[...(stack.get("Subscriptions") ?? []), ...(stack.get("Loyalty") ?? [])].join(", ")}).`);
+  if (stack.has("Subscriptions") || stack.has("Loyalty & referrals")) insights.push(`Invests in retention (${[...(stack.get("Subscriptions") ?? []), ...(stack.get("Loyalty & referrals") ?? [])].join(", ")}).`);
+  if (stack.has("Dropshipping & POD")) insights.push(`Fulfils through ${stack.get("Dropshipping & POD")!.join(", ")} (dropshipping / print on demand).`);
+  if (stack.has("Affiliates & influencers")) insights.push(`Runs an affiliate or influencer program (${stack.get("Affiliates & influencers")!.join(", ")}).`);
+  if (stack.has("Upsells & bundles")) insights.push(`Pushes order value with ${stack.get("Upsells & bundles")!.join(", ")}.`);
+  if (stack.has("Attribution & analytics")) insights.push(`Data-driven: tracks ads with ${stack.get("Attribution & analytics")!.join(", ")}.`);
   if (stack.has("Email & SMS")) insights.push(`Collects emails/SMS with ${stack.get("Email & SMS")!.join(", ")}.`);
   if (pixelsNoAds.length) insights.push(`Has ${pixelsNoAds.join(", ")} installed but no ads found there yet: may advertise without public library entries or be preparing to.`);
-  if (stack.has("Price testing")) insights.push("Runs price A/B tests (Intelligems).");
+  if (stack.has("Price & A/B testing")) insights.push(`Runs A/B or price tests (${stack.get("Price & A/B testing")!.join(", ")}).`);
 
   return {
     shop, insights, events,
