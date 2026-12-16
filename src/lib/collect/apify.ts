@@ -4,16 +4,21 @@ const TOKEN = process.env.APIFY_TOKEN;
 /** Hard monthly ceiling for Apify spend. Free plan includes $5 of credit. */
 const MONTHLY_CAP = Number(process.env.APIFY_MONTHLY_USD ?? 4.5);
 
+/** Apify actors per ad library. Override any with an env var. Snap uses its free official API instead. */
 export const ACTORS = {
   meta: process.env.APIFY_META_ACTOR ?? "harshmaur/facebook-ads-library-scraper",
-  tiktok: process.env.APIFY_TIKTOK_ACTOR ?? "",
-  google: process.env.APIFY_GOOGLE_ACTOR ?? "",
+  tiktok: process.env.APIFY_TIKTOK_ACTOR ?? "aurelix/tiktok-ads-library-scraper",
+  google: process.env.APIFY_GOOGLE_ACTOR ?? "dltik/google-ads-transparency", // Search, Display and YouTube
+  linkedin: process.env.APIFY_LINKEDIN_ACTOR ?? "azzouzana/linkedin-ads-library-scraper",
+  pinterest: process.env.APIFY_PINTEREST_ACTOR ?? "automation-lab/pinterest-ads-library-scraper",
 };
-/** Approximate price per result, used to budget before each run. */
+/** Approximate price per result (USD), used to budget before each run. */
 export const PRICE_PER_RESULT = {
   meta: Number(process.env.APIFY_META_PRICE ?? 0.0005),
-  tiktok: Number(process.env.APIFY_TIKTOK_PRICE ?? 0.001),
-  google: Number(process.env.APIFY_GOOGLE_PRICE ?? 0.001),
+  tiktok: Number(process.env.APIFY_TIKTOK_PRICE ?? 0.0014),
+  google: Number(process.env.APIFY_GOOGLE_PRICE ?? 0.0008),
+  linkedin: Number(process.env.APIFY_LINKEDIN_PRICE ?? 0.0005),
+  pinterest: Number(process.env.APIFY_PINTEREST_PRICE ?? 0.0005),
 };
 
 const month = () => new Date().toISOString().slice(0, 7);
@@ -58,6 +63,6 @@ export async function runActor<T = Record<string, unknown>>(
   });
   if (!res.ok) throw new Error(`Apify ${actor} HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
   const items = ((await res.json()) as T[]).slice(0, cap);
-  await recordSpend(items.length, items.length * pricePerItem + 0.001);
+  await recordSpend(items.length, items.length * pricePerItem + 0.005); // + typical per-run start fee
   return items;
 }

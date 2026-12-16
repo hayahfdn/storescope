@@ -5,8 +5,13 @@ import { upsertShop } from "./shopify";
 
 type Any = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
+export type Platform = "meta" | "tiktok" | "google" | "snap" | "linkedin" | "pinterest";
+export const PLATFORMS: [Platform, string][] = [
+  ["meta", "Meta"], ["tiktok", "TikTok"], ["google", "Google & YouTube"], ["snap", "Snapchat"], ["linkedin", "LinkedIn"], ["pinterest", "Pinterest"],
+];
+
 export interface NormalizedAd {
-  id: string; platform: "meta" | "tiktok" | "google";
+  id: string; platform: Platform;
   advertiser: { id: string; name: string | null; pageUrl: string | null; avatar: string | null; followers: number | null } | null;
   body: string | null; title: string | null; cta: string | null; linkUrl: string | null;
   mediaType: string | null; imageUrl: string | null; videoUrl: string | null;
@@ -77,35 +82,56 @@ export function normalizeMetaAd(a: Any): NormalizedAd | null {
   };
 }
 
-/** Best-effort normaliser for TikTok / Google ad actors (field names vary by actor). */
-export function normalizeGenericAd(platform: "tiktok" | "google", a: Any): NormalizedAd | null {
-  const adId = first(a.ad_id, a.adId, a.id, a.creativeId, a.creative_id, a.video_id);
+const firstUrl = (v: unknown): string | undefined => {
+  if (!v) return undefined;
+  if (typeof v === "string") return v;
+  if (Array.isArray(v)) return firstUrl(v[0]);
+  if (typeof v === "object") return firstUrl((v as Any).url ?? (v as Any).src ?? (v as Any).uri);
+  return undefined;
+};
+
+/**
+ * Normaliser for every non-Meta library. Field names differ per source, so it tries each known spelling:
+ * TikTok (aurelix), Google Ads Transparency (dltik), LinkedIn (azzouzana), Pinterest (automation-lab), Snap Ads Gallery API.
+ */
+export function normalizeGenericAd(platform: Exclude<Platform, "meta">, a: Any): NormalizedAd | null {
+  const p: Any = a.ad_preview ?? a; // Snap wraps each ad
+  const adId = first(p.ad_id, p.adId, p.creative_id, p.creativeId, p.id, p.video_id);
   if (!adId) return null;
-  const advId = first(a.advertiser_id, a.advertiserId, a.brand_name, a.advertiserName, a.advertiser_name);
-  const video = first(a.video_url, a.videoUrl, a.video?.url, a.video_info?.video_url?.["720p"]);
-  const image = first(a.image_url, a.imageUrl, a.cover, a.thumbnail, a.video_info?.cover, a.previewUrl, a.preview_image);
+  const advName = first(p.advertiser_name, p.advertiserName, p.advertiser, arr(p.advertiserNames)[0], p.paying_advertiser_name,
+    p.profile_name, p.brand_name, p.accountOwner, p.paid_for_by);
+  const advId = first(p.advertiser_id, p.advertiserId, p.advertiser_business_id, p.profile_id, advName);
+  const video = firstUrl(first(p.video_url, p.videoUrl, p.video_urls, p.video?.url, p.media_url && /\.mp4/.test(p.media_url) ? p.media_url : null, p.top_snap_media_url));
+  const image = firstUrl(first(p.image_url, p.imageUrl, p.image, p.image_urls, p.cover_urls, p.video_cover_urls, p.videoThumbnail,
+    p.thumbnail_url, p.preview_image_url, p.cover, p.thumbnail, p.media_url));
+  const format = String(first(p.format, p.creativeType, p.creative_type, p.adType, p.type, video ? "video" : image ? "image" : "text")).toLowerCase();
+  const lastShown = first(p.last_shown, p.lastShown, p.endDate, p.end_date);
+  const reach = num(first(p.unique_users_seen, p.euUserCount, p.totalImpressions, p.impressions_total, p.impressions, p.estimated_audience));
+  const platforms: string[] = [platform];
+  if (platform === "google" && (video || format.includes("video"))) platforms.push("youtube");
   return {
     id: `${platform}:${adId}`,
     platform,
     advertiser: advId
-      ? { id: `${platform}:${advId}`, name: first(a.advertiser_name, a.advertiserName, a.brand_name) ?? null, pageUrl: null, avatar: null, followers: null }
+      ? { id: `${platform}:${advId}`, name: advName ?? null, pageUrl: first(p.tiktok_account_url, p.advertiserLinkedinPage) ?? null,
+          avatar: first(p.advertiserLogo) ?? null, followers: num(first(p.tiktok_business_account_followers)) }
       : null,
-    body: first(a.ad_title, a.text, a.caption, a.description, a.body) ?? null,
-    title: first(a.headline, a.title) ?? null,
-    cta: first(a.cta, a.call_to_action) ?? null,
-    linkUrl: first(a.landing_page, a.landingPage, a.landing_page_url, a.url, a.destination_url) ?? null,
-    mediaType: video ? "video" : image ? "image" : String(first(a.format, a.ad_format, "text")).toLowerCase(),
+    body: first(p.ad_text, p.description, p.text, p.caption, p.body, p.ad_title) ?? null,
+    title: first(p.headline, p.title, p.name) ?? null,
+    cta: first(p.call_to_action, p.cta, p.call_to_action_type) ?? null,
+    linkUrl: first(p.landing_url, p.landingUrl, p.landing_page_url, p.destinationUrl, p.landing_page, p.landingPage, p.destination_url, p.web_view_url) ?? null,
+    mediaType: format.includes("video") || video ? "video" : format.includes("carousel") ? "carousel" : image ? "image" : "text",
     imageUrl: image ?? null,
     videoUrl: video ?? null,
-    platforms: [platform],
-    countries: arr(first(a.countries, a.country_code, a.regions)),
-    startDate: date(first(a.first_shown, a.firstShown, a.first_shown_date, a.start_date, a.create_time)),
-    endDate: date(first(a.last_shown, a.lastShown, a.last_shown_date, a.end_date)),
-    isActive: !first(a.last_shown, a.lastShown) || (Date.now() - new Date(first(a.last_shown, a.lastShown)).getTime()) < 3 * 864e5,
-    variants: 1,
-    euReach: null, spendLow: null, spendHigh: null,
-    likes: num(first(a.like, a.likes, a.digg_count)),
-    views: num(first(a.play, a.views, a.impressions, a.play_count)),
+    platforms,
+    countries: arr(first(p.countries, p.targeting?.regions, p.region, p.search_region, p.country_code, p.regions)).map((c) => c.toUpperCase()),
+    startDate: date(first(p.first_shown, p.firstShown, p.startDate, p.start_date, p.created_at, p.create_time)),
+    endDate: date(lastShown),
+    isActive: p.removed === true ? false : !lastShown || Date.now() - new Date(lastShown).getTime() < 3 * 864e5,
+    variants: num(first(p.variant_count, p.variants)) ?? 1,
+    euReach: reach, spendLow: null, spendHigh: null,
+    likes: num(first(p.like, p.likes, p.digg_count)),
+    views: num(first(p.play, p.views, p.play_count)),
     raw: a,
   };
 }
@@ -185,12 +211,72 @@ export async function collectMetaForShop(shopId: number, domain: string, max = 1
   return saveAds(ads, { shopId });
 }
 
-export async function collectGeneric(platform: "tiktok" | "google", input: Record<string, unknown>, max = 100) {
-  const actor = ACTORS[platform];
-  if (!actor) return { saved: 0, discovered: 0, skipped: `no ${platform} actor configured` };
-  const items = await runActor<Any>(actor, input, max, PRICE_PER_RESULT[platform]);
-  return saveAds(items.map((i) => normalizeGenericAd(platform, i)).filter(Boolean) as NormalizedAd[], { discover: true });
+const EU = ["DE", "FR", "IT", "ES", "NL", "BE", "AT", "SE", "PL", "IE", "DK", "FI", "PT"];
+
+/** Snap's Ads Gallery API is free and needs no key (ads shown in the EU in the last 12 months). */
+async function snapSearch(advertiser: string, max: number): Promise<Any[]> {
+  const out: Any[] = [];
+  const end = new Date().toISOString().slice(0, 10);
+  const start = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10);
+  let url: string | null = "https://adsapi.snapchat.com/v1/ads_library/ads/search";
+  for (let page = 0; url && page < 5 && out.length < max; page++) {
+    const res: Response = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ paying_advertiser_name: advertiser, countries: EU.map((c) => c.toLowerCase()), start_date: start, end_date: end }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!res.ok) break;
+    const j = (await res.json()) as Any;
+    out.push(...(j.ad_previews ?? []).map((x: Any) => x.ad_preview ?? x));
+    url = j.paging?.next_link ?? null;
+  }
+  return out.slice(0, max);
 }
+
+/** Actor input for each library, searching by keyword/brand. */
+function actorInput(platform: Exclude<Platform, "meta" | "snap">, query: string, country: string, max: number): Record<string, unknown> {
+  const c = country && country !== "ALL" ? country.toUpperCase() : "";
+  switch (platform) {
+    case "tiktok": return { queries: [query], maxResultsPerQuery: max, days: 30, includeDetails: true, ...(c ? { country: c } : {}) };
+    case "google": return { searchQuery: query, region: c || "ANYWHERE", topAdvertisersPerQuery: 2, maxResultsPerAdvertiser: Math.min(100, Math.ceil(max / 2)) };
+    case "linkedin": return { startUrl: `https://www.linkedin.com/ad-library/search?keyword=${encodeURIComponent(query)}${c ? `&countries=${c}` : ""}`, maxItems: max, extractDetails: true };
+    case "pinterest": return { country: EU.includes(c) ? c : "DE", advertiserName: query, maxItems: max };
+  }
+}
+
+/**
+ * Pull ads from any non-Meta library. With shopId the ads are attached to that shop (tracking);
+ * otherwise store domains found in landing pages are discovered.
+ */
+export async function collectPlatform(platform: Exclude<Platform, "meta">, query: string, opts: { country?: string; max?: number; shopId?: number; match?: { domain: string; brand: string } } = {}) {
+  const max = opts.max ?? 30;
+  let items: Any[];
+  if (platform === "snap") items = await snapSearch(query, max);
+  else {
+    const actor = ACTORS[platform];
+    if (!actor) return { saved: 0, discovered: 0, skipped: `no ${platform} actor configured` };
+    items = await runActor<Any>(actor, actorInput(platform, query, opts.country ?? "ALL", max), max, PRICE_PER_RESULT[platform]);
+  }
+  let ads = items.map((i) => normalizeGenericAd(platform, i)).filter(Boolean) as NormalizedAd[];
+  if (opts.match) {
+    // Name searches return look-alike brands: keep ads that land on the shop, or (with no landing page) whose advertiser name matches.
+    const { domain, brand } = opts.match;
+    const norm = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const b = norm(brand);
+    ads = ads.filter((a) => {
+      const d = toDomain(a.linkUrl);
+      if (d) return d === domain || d.endsWith("." + domain);
+      const n = norm(a.advertiser?.name ?? "");
+      return !!n && !!b && (n.includes(b) || b.includes(n));
+    });
+  }
+  return saveAds(ads, opts.shopId ? { shopId: opts.shopId } : { discover: true });
+}
+
+/** Back-compat for older callers. */
+export const collectGeneric = (platform: "tiktok" | "google", input: Record<string, unknown>, max = 100) =>
+  collectPlatform(platform, String(input.keyword ?? input.query ?? ""), { country: String(input.country ?? "ALL"), max });
 
 /** Recompute per-shop and per-advertiser ad counts, and link ads to products by landing URL. */
 export async function refreshAdRollups() {

@@ -7,11 +7,16 @@ const PLATFORM: Record<string, [string, string]> = {
   meta: ["Meta", "bg-[#e7efff] text-[#2952cc]"],
   tiktok: ["TikTok", "bg-[#f1f1f1] text-black"],
   google: ["Google", "bg-[#e6f4ea] text-[#137333]"],
+  youtube: ["YouTube", "bg-[#fdecea] text-[#c5221f]"],
+  snap: ["Snapchat", "bg-[#fffc00] text-black"],
+  linkedin: ["LinkedIn", "bg-[#e8f1fb] text-[#0a66c2]"],
+  pinterest: ["Pinterest", "bg-[#fde8ea] text-[#bd081c]"],
 };
 
 export function AdCard({ ad, folders }: { ad: Row; folders: Row[] }) {
   const days = daysSince(ad.start_date);
-  const [pl, plCls] = PLATFORM[ad.platform] ?? [ad.platform, "bg-paper"];
+  const key = ad.platform === "google" && ad.media_type === "video" ? "youtube" : ad.platform;
+  const [pl, plCls] = PLATFORM[key] ?? [ad.platform, "bg-paper"];
   const scaling = ad.variants >= 5 || (days != null && days >= 30 && ad.is_active);
   return (
     <div className="card flex flex-col overflow-hidden">

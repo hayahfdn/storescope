@@ -45,7 +45,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
             <p className="text-xs text-muted">Each day the job searches a few keywords in rotation, saves the ads it finds, and adds any Shopify store they link to.</p>
             <textarea name="query" required rows={4} placeholder={"one per line\nposture corrector\nlED face mask"} className="input" />
             <div className="grid grid-cols-2 gap-2">
-              <select name="platform" className="input"><option value="meta">Meta</option><option value="tiktok">TikTok</option><option value="google">Google</option></select>
+              <select name="platform" className="input"><option value="meta">Meta</option><option value="tiktok">TikTok</option><option value="google">Google &amp; YouTube</option><option value="snap">Snapchat (free)</option><option value="linkedin">LinkedIn</option><option value="pinterest">Pinterest</option></select>
               <input name="country" placeholder="ALL or US" className="input" />
             </div>
             <button className="btn-primary w-full">Add</button>

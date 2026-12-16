@@ -224,6 +224,7 @@ alter table product_snapshots add column if not exists changed boolean;      -- 
 alter table products add column if not exists variants_available int;
 alter table products add column if not exists activity_30d int;         -- days in the last 30 with a stock/update change
 alter table products add column if not exists last_activity timestamptz;
+alter table tracked_shops add column if not exists extras_checked timestamptz; -- last TikTok/Google/Snap/Pinterest/LinkedIn refresh
 create unique index if not exists shops_myshopify_idx on shops (myshopify_domain) where myshopify_domain is not null;
 
 -- Starter keywords for ad discovery, added only when the list is empty.

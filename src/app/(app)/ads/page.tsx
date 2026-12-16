@@ -21,7 +21,7 @@ export default async function AdsPage({ searchParams }: PageProps<"/ads">) {
       <PageHeader title="Ad library" subtitle={`${fmtNum(total)} ads from Meta, TikTok and Google`} />
       <FilterBar reset="/ads">
         <Field label="Search" wide><input name="q" defaultValue={sp(params, "q")} placeholder="Ad text, brand or domain" className="input" /></Field>
-        <Field label="Platform"><Select name="platform" value={sp(params, "platform")} options={[["meta", "Meta"], ["tiktok", "TikTok"], ["google", "Google"]]} /></Field>
+        <Field label="Platform"><Select name="platform" value={sp(params, "platform")} options={[["meta", "Meta"], ["tiktok", "TikTok"], ["google", "Google & YouTube"], ["snap", "Snapchat"], ["linkedin", "LinkedIn"], ["pinterest", "Pinterest"]]} /></Field>
         <Field label="Status"><Select name="status" value={sp(params, "status")} options={[["active", "Active"], ["inactive", "Stopped"]]} /></Field>
         <Field label="Format"><Select name="media" value={sp(params, "media")} options={[["video", "Video"], ["image", "Image"], ["carousel", "Carousel"]]} /></Field>
         <Field label="Running at least"><Select name="minDays" value={sp(params, "minDays")} options={[["7", "7 days"], ["14", "14 days"], ["30", "30 days"], ["60", "60 days"], ["90", "90 days"]]} /></Field>

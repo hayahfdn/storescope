@@ -13,7 +13,7 @@ export default async function AdvertisersPage({ searchParams }: PageProps<"/adve
       <PageHeader title="Advertisers" subtitle={`${fmtNum(total)} ad accounts, traced back to the stores they promote`} />
       <FilterBar reset="/advertisers">
         <Field label="Search" wide><input name="q" defaultValue={sp(params, "q")} placeholder="Page name or domain" className="input" /></Field>
-        <Field label="Platform"><Select name="platform" value={sp(params, "platform")} options={[["meta", "Meta"], ["tiktok", "TikTok"], ["google", "Google"]]} /></Field>
+        <Field label="Platform"><Select name="platform" value={sp(params, "platform")} options={[["meta", "Meta"], ["tiktok", "TikTok"], ["google", "Google & YouTube"], ["snap", "Snapchat"], ["linkedin", "LinkedIn"], ["pinterest", "Pinterest"]]} /></Field>
         <Field label="Min active ads"><input name="minAds" type="number" min={0} defaultValue={sp(params, "minAds")} className="input" /></Field>
         <Field label="Sort by"><Select name="sort" value={sp(params, "sort")} any={null} options={[["active", "Active ads"], ["total", "Total ads"], ["followers", "Followers"], ["newest", "Recently found"]]} /></Field>
       </FilterBar>
